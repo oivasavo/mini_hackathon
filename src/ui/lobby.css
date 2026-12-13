@@ -182,6 +182,11 @@
     box-shadow: var(--tori-shadow);
     border: 2px solid rgba(255, 255, 255, 0.85);
     overflow: hidden;
+    transition: max-width 0.2s ease;
+}
+
+.tori-card--host-waiting {
+    max-width: 960px;
 }
 
 .tori-card-banner {
@@ -591,48 +596,72 @@
     border-radius: 999px;
 }
 
-.tori-player-list {
+/* Host Scattered Waiting Arena */
+.tori-stage-arena {
+    position: relative;
     list-style: none;
     margin: 0;
-    padding: 8px;
+    padding: 0;
+    width: 100%;
+    height: 420px;
+    overflow: hidden;
+    background:
+        radial-gradient(circle, rgba(230, 50, 59, 0.08) 1.5px, transparent 1.5px);
+    background-size: 26px 26px;
+}
+
+.tori-stage-player {
+    position: absolute;
+    transform: translate(-50%, -50%);
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    max-height: 360px;
-    overflow-y: auto;
-}
-
-.tori-player-item {
-    display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 14px;
-    background: var(--tori-white);
-    border: 1px solid #f0dfe1;
-    border-radius: 12px;
+    gap: 4px;
+    pointer-events: none;
 }
 
-.tori-player-main {
-    display: flex;
-    align-items: flex-end;
-    gap: 14px;
-    min-width: 0;
-}
-
-.tori-player-main .qp-char {
-    margin-top: -16px;
-}
-
-.tori-player-name {
-    font-size: 19px;
-    font-weight: 800;
-    line-height: 1.2;
-    padding-bottom: 12px;
+.tori-stage-name {
+    font-size: 20px;
+    font-weight: 900;
+    line-height: 1.15;
     color: var(--tori-ink);
+    text-align: center;
+    background: rgba(255, 255, 255, 0.94);
+    padding: 4px 14px;
+    border-radius: 999px;
+    border: 1.5px solid #f0dfe1;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+    max-width: 170px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Player Solo Waiting Stage (own figure & name only) */
+.tori-solo-stage {
+    list-style: none;
+    margin: 0;
+    padding: 26px 16px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+}
+
+.tori-solo-player {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.tori-solo-name {
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1.15;
+    color: var(--tori-ink);
+    text-align: center;
 }
 
 .tori-player-badges {

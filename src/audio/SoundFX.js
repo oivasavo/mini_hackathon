@@ -41,6 +41,14 @@ class SoundFXManager
         try
         {
             this.ctx = new AudioCtx();
+            // Master compressor keeps loud arcade sounds punchy without clipping
+            this.master = this.ctx.createDynamicsCompressor();
+            this.master.threshold.setValueAtTime(-10, this.ctx.currentTime);
+            this.master.knee.setValueAtTime(12, this.ctx.currentTime);
+            this.master.ratio.setValueAtTime(8, this.ctx.currentTime);
+            this.master.attack.setValueAtTime(0.003, this.ctx.currentTime);
+            this.master.release.setValueAtTime(0.15, this.ctx.currentTime);
+            this.master.connect(this.ctx.destination);
         }
         catch (_)
         {
@@ -96,7 +104,7 @@ class SoundFXManager
         amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
         osc.connect(amp);
-        amp.connect(ctx.destination);
+        amp.connect(this.master || ctx.destination);
 
         osc.start(now);
         osc.stop(now + duration + 0.02);
@@ -105,15 +113,15 @@ class SoundFXManager
     /** Playful pop-boop when a player joins the lobby */
     playJoin ()
     {
-        this._playTone({ freq: 380, endFreq: 620, duration: 0.11, type: 'sine', gain: 0.14 });
-        this._playTone({ freq: 660, endFreq: 880, duration: 0.12, type: 'triangle', gain: 0.12, delay: 0.08 });
+        this._playTone({ freq: 380, endFreq: 620, duration: 0.11, type: 'sine', gain: 0.50 });
+        this._playTone({ freq: 660, endFreq: 880, duration: 0.12, type: 'triangle', gain: 0.45, delay: 0.08 });
     }
 
     /** Crisp cheerful beep-boop when a guess is submitted or locked in */
     playGuess ()
     {
-        this._playTone({ freq: 523.25, endFreq: 783.99, duration: 0.09, type: 'triangle', gain: 0.15 });
-        this._playTone({ freq: 783.99, duration: 0.08, type: 'sine', gain: 0.11, delay: 0.065 });
+        this._playTone({ freq: 523.25, endFreq: 783.99, duration: 0.10, type: 'triangle', gain: 0.55 });
+        this._playTone({ freq: 783.99, duration: 0.09, type: 'sine', gain: 0.42, delay: 0.065 });
     }
 
     /** Soft countdown tick */
@@ -121,18 +129,18 @@ class SoundFXManager
     {
         this._playTone({
             freq: urgent ? 880 : 620,
-            duration: 0.06,
+            duration: 0.07,
             type: 'sine',
-            gain: urgent ? 0.11 : 0.08
+            gain: urgent ? 0.45 : 0.34
         });
     }
 
     /** Upbeat rising boop when advancing to a new hint or new round */
     playTransition ()
     {
-        this._playTone({ freq: 330, endFreq: 493.88, duration: 0.11, type: 'triangle', gain: 0.14 });
-        this._playTone({ freq: 493.88, endFreq: 659.25, duration: 0.13, type: 'triangle', gain: 0.14, delay: 0.09 });
-        this._playTone({ freq: 659.25, endFreq: 880, duration: 0.16, type: 'sine', gain: 0.12, delay: 0.18 });
+        this._playTone({ freq: 330, endFreq: 493.88, duration: 0.11, type: 'triangle', gain: 0.50 });
+        this._playTone({ freq: 493.88, endFreq: 659.25, duration: 0.13, type: 'triangle', gain: 0.50, delay: 0.09 });
+        this._playTone({ freq: 659.25, endFreq: 880, duration: 0.16, type: 'sine', gain: 0.46, delay: 0.18 });
     }
 
     /** Reveal chime when round results & actual price appear */
@@ -143,9 +151,9 @@ class SoundFXManager
         {
             this._playTone({
                 freq: n,
-                duration: i === notes.length - 1 ? 0.34 : 0.14,
+                duration: i === notes.length - 1 ? 0.36 : 0.15,
                 type: 'triangle',
-                gain: 0.13,
+                gain: 0.48,
                 delay: i * 0.08
             });
         });
@@ -172,7 +180,7 @@ class SoundFXManager
         ];
         for (const f of fanfare)
         {
-            this._playTone({ freq: f.freq, duration: f.dur, type: 'triangle', gain: 0.13, delay: f.delay });
+            this._playTone({ freq: f.freq, duration: f.dur, type: 'triangle', gain: 0.44, delay: f.delay });
         }
 
         // Cheerful 16-step victory loop (C major -> G major -> A minor -> F major -> G major)
@@ -203,11 +211,11 @@ class SoundFXManager
 
             if (leadFreq)
             {
-                this._playTone({ freq: leadFreq, duration: 0.19, type: 'triangle', gain: 0.095 });
+                this._playTone({ freq: leadFreq, duration: 0.19, type: 'triangle', gain: 0.36 });
             }
             if (bassFreq)
             {
-                this._playTone({ freq: bassFreq, duration: 0.22, type: 'sine', gain: 0.11 });
+                this._playTone({ freq: bassFreq, duration: 0.22, type: 'sine', gain: 0.42 });
             }
         };
 

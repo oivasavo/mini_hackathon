@@ -106,7 +106,7 @@ export function renderRoundGuessGraph (container, roundSummary)
     }
 
     // Vertical part guides & X-axis labels
-    const partLabels = ['Text', 'Image', 'Description'];
+    const partLabels = ['Title', 'Image', 'Description'];
     let xGuidesSvg = '';
     partXs.forEach((x, idx) =>
     {

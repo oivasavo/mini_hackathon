@@ -562,6 +562,7 @@ export class GameEngine {
             const result = {
                 roundNumber: this.currentRound,
                 headline: listing ? listing.headline : '',
+                image: listing ? listing.image : null,
                 actualPrice,
                 part1: cr.part1,
                 part2: cr.part2,
@@ -619,6 +620,7 @@ export class GameEngine {
                     characterId: player.characterId,
                     roundNumber: entry.roundNumber,
                     headline: entry.headline,
+                    image: entry.image || null,
                     guess: entry.finalGuess,
                     actualPrice: entry.actualPrice,
                     percentOff: entry.percentOff,

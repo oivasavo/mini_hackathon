@@ -457,6 +457,18 @@
     min-height: 240px;
 }
 
+.tori-countdown-kicker {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--tori-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.tori-countdown-overlay--sm .tori-countdown-kicker {
+    font-size: 18px;
+}
+
 .tori-countdown-label {
     font-size: 28px;
     font-weight: 900;
@@ -1116,6 +1128,38 @@
 
 .tori-highlight-panel--worst .tori-highlight-tag {
     color: #be123c;
+}
+
+.tori-highlight-listing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.tori-highlight-thumb {
+    width: 78px;
+    height: 58px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 2px solid rgba(0, 0, 0, 0.08);
+    flex-shrink: 0;
+    background: #ffffff;
+}
+
+.tori-highlight-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--tori-muted);
+    line-height: 1.25;
+    text-align: left;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
 }
 
 .tori-highlight-hero {

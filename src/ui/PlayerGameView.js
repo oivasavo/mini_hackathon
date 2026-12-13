@@ -1,11 +1,11 @@
 import './game.css';
 import './quiplash.css';
 import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
-import { PART_MAX_POINTS, KEEP_MULTIPLIER } from '../game/scoring';
+import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
 
 const PLAYER_PHASE_TITLES = {
-    part1: 'Text',
+    part1: 'Title',
     part2: 'Image',
     part3: 'Description'
 };
@@ -175,10 +175,11 @@ export class PlayerGameView
                             ⏸ Paused
                         </div>
 
-                        <!-- 3-2-1 Countdown between hints -->
+                        <!-- Countdown / Next Hint Banner -->
                         <div class="tori-countdown-overlay tori-countdown-overlay--sm is-hidden" data-el="countdownBox">
-                            <span class="tori-countdown-label" data-el="countdownLabel">Next: Image</span>
-                            <span class="tori-countdown-num" data-el="countdownNum">3</span>
+                            <span class="tori-countdown-kicker is-hidden" data-el="countdownRound">Round 1/5</span>
+                            <span class="tori-countdown-label" data-el="countdownLabel">Title</span>
+                            <span class="tori-countdown-num" data-el="countdownNum">2</span>
                         </div>
 
                         <div data-el="guessingBody">
@@ -207,14 +208,6 @@ export class PlayerGameView
                             <div class="tori-saved-box is-hidden" data-el="savedBox">
                                 <span class="tori-saved-check">✓</span>
                                 <div data-el="savedText">Saved 0 €</div>
-                            </div>
-
-                            <!-- Keep Previous Guess Option (Part 2 & Part 3) -->
-                            <div class="tori-keep-box is-hidden" data-el="keepBox">
-                                <button type="button" class="tori-btn tori-btn--keep" data-el="keepBtn">
-                                    <span data-el="keepBtnLabel">Keep 0 € (1.5×)</span>
-                                </button>
-                                <div class="tori-or-divider"><span>or</span></div>
                             </div>
 
                             <!-- Whole-Euro Guess Form (No cents) -->
@@ -315,6 +308,7 @@ export class PlayerGameView
             activeView: q('[data-el="activeView"]'),
             pausedBanner: q('[data-el="pausedBanner"]'),
             countdownBox: q('[data-el="countdownBox"]'),
+            countdownRound: q('[data-el="countdownRound"]'),
             countdownLabel: q('[data-el="countdownLabel"]'),
             countdownNum: q('[data-el="countdownNum"]'),
             guessingBody: q('[data-el="guessingBody"]'),
@@ -331,10 +325,6 @@ export class PlayerGameView
 
             savedBox: q('[data-el="savedBox"]'),
             savedText: q('[data-el="savedText"]'),
-
-            keepBox: q('[data-el="keepBox"]'),
-            keepBtn: q('[data-el="keepBtn"]'),
-            keepBtnLabel: q('[data-el="keepBtnLabel"]'),
 
             guessForm: q('[data-el="guessForm"]'),
             priceInput: q('[data-el="priceInput"]'),
@@ -379,14 +369,6 @@ export class PlayerGameView
             this.els.inputError.classList.add('is-hidden');
             // Sync draft to host so unsubmitted text saves on timeout ONLY if no guess was submitted yet
             this.roomManager.setDraftGuess(digitsOnly);
-        });
-
-        this.els.keepBtn.addEventListener('click', () =>
-        {
-            this.els.inputError.classList.add('is-hidden');
-            this.els.priceInput.value = '';
-            soundFX.playGuess();
-            this.roomManager.keepGuess();
         });
 
         this.els.guessForm.addEventListener('submit', (event) =>
@@ -492,8 +474,10 @@ export class PlayerGameView
 
             if (state.nextPhase === 'part1')
             {
-                this.els.countdownLabel.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
-                this.els.countdownLabel.classList.remove('tori-countdown-label--hero');
+                this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
+                this.els.countdownRound.classList.remove('is-hidden');
+                this.els.countdownLabel.textContent = 'Title';
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
                 this.els.countdownNum.classList.remove('is-hidden');
             }
@@ -501,6 +485,7 @@ export class PlayerGameView
             {
                 // Between parts of one round: NO timer number, just huge hint name
                 const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
+                this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
@@ -558,37 +543,9 @@ export class PlayerGameView
         const disabled = Boolean(state.paused);
         this.els.priceInput.disabled = disabled;
         this.els.submitGuessBtn.disabled = disabled;
-        this.els.keepBtn.disabled = disabled;
-
-        // Keep button in Part 2 & Part 3 (non-cumulative 1.5x per kept part)
-        let prevGuess = null;
-        if (state.phase === 'part2' && cr.part1 !== null && cr.part1 !== undefined)
-        {
-            prevGuess = cr.part1;
-        }
-        else if (state.phase === 'part3')
-        {
-            const candidate = cr.part2 ?? cr.part1;
-            if (candidate !== null && candidate !== undefined)
-            {
-                prevGuess = candidate;
-            }
-        }
 
         const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
-        const keepMax = baseMax * KEEP_MULTIPLIER;
-
-        if (prevGuess !== null)
-        {
-            this.els.maxPointsText.textContent = `Max ${baseMax} pts • Keep: ${keepMax} pts`;
-            this.els.keepBox.classList.remove('is-hidden');
-            this.els.keepBtnLabel.textContent = `Keep ${prevGuess} € (1.5× • max ${keepMax} pts)`;
-        }
-        else
-        {
-            this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
-            this.els.keepBox.classList.add('is-hidden');
-        }
+        this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
 
         // Saved guess confirmation: ONLY "Saved XXX €"
         let savedVal = null;
@@ -643,18 +600,18 @@ export class PlayerGameView
 
         this.els.ownGuessesGrid.innerHTML = `
             <div class="tori-own-guess-cell">
-                <span class="tori-own-guess-label">Text</span>
+                <span class="tori-own-guess-label">Title</span>
                 <strong class="tori-own-guess-val">${fmt(res.part1)}</strong>
                 <span class="tori-own-guess-pts ${p1Pts > 0 ? '' : 'is-zero'}">+${p1Pts} pts</span>
             </div>
             <div class="tori-own-guess-cell">
                 <span class="tori-own-guess-label">Image</span>
-                <strong class="tori-own-guess-val">${fmt(res.part2)}${res.keptPart2 ? ' <em>1.5×</em>' : ''}</strong>
+                <strong class="tori-own-guess-val">${fmt(res.part2)}</strong>
                 <span class="tori-own-guess-pts ${p2Pts > 0 ? '' : 'is-zero'}">+${p2Pts} pts</span>
             </div>
             <div class="tori-own-guess-cell">
                 <span class="tori-own-guess-label">Description</span>
-                <strong class="tori-own-guess-val">${fmt(res.part3)}${res.keptPart3 ? ' <em>1.5×</em>' : ''}</strong>
+                <strong class="tori-own-guess-val">${fmt(res.part3)}</strong>
                 <span class="tori-own-guess-pts ${p3Pts > 0 ? '' : 'is-zero'}">+${p3Pts} pts</span>
             </div>
         `;
