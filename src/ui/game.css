@@ -1309,7 +1309,8 @@
 .tori-player-card {
     width: 100%;
     max-width: 520px;
-    max-height: 100%;
+    height: 100%;
+    max-height: 860px;
     background: var(--tori-white);
     border-radius: 16px;
     box-shadow: var(--tori-shadow);
@@ -1361,7 +1362,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 6px;
+    flex-shrink: 0;
 }
 
 .tori-player-round-kicker {
@@ -1380,18 +1382,19 @@
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     background: #fffafa;
     border: 1.5px solid var(--tori-red-tint);
     border-radius: 12px;
-    padding: 10px 12px;
+    padding: 12px;
     margin-bottom: 10px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
 }
 
 .tori-player-clue-headline {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 800;
     color: var(--tori-ink);
     line-height: 1.25;
@@ -1400,11 +1403,12 @@
 
 .tori-player-clue-img {
     width: 100%;
-    max-height: 24dvh;
+    flex: 1 1 auto;
+    min-height: 140px;
+    max-height: 44dvh;
     object-fit: contain;
     border-radius: 8px;
     background: #fff5f5;
-    flex-shrink: 0;
 }
 
 .tori-player-clue-img.is-hidden {
@@ -1413,13 +1417,12 @@
 
 .tori-player-clue-desc {
     margin: 0;
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.45;
     color: var(--tori-ink);
     white-space: pre-line;
     overflow-wrap: anywhere;
-    max-height: 180px;
-    overflow-y: auto;
+    flex-shrink: 0;
 }
 
 .tori-player-clue-desc.is-hidden {
@@ -1430,14 +1433,15 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 11px 14px;
+    padding: 8px 12px;
     border-radius: 10px;
     background: #ecfdf5;
     border: 1.5px solid #86efac;
     color: #166534;
     font-size: 13px;
     font-weight: 700;
-    margin-bottom: 14px;
+    margin-bottom: 8px;
+    flex-shrink: 0;
 }
 
 .tori-saved-box.is-hidden {
@@ -1810,6 +1814,45 @@
         gap: 6px;
         flex-wrap: wrap;
         justify-content: flex-end;
+    }
+
+    .tori-player-shell .tori-header-inner {
+        padding: 8px 10px;
+        gap: 6px;
+    }
+
+    .tori-player-shell .tori-header-nav {
+        flex-wrap: nowrap;
+        gap: 5px;
+    }
+
+    .tori-player-shell .tori-brand-tori {
+        font-size: 22px;
+    }
+
+    .tori-player-shell .tori-brand-peli {
+        font-size: 18px;
+        padding: 2px 6px 3px;
+    }
+
+    .tori-player-shell .tori-nav-pill {
+        font-size: 12px;
+        padding: 2px 8px 2px 4px;
+        gap: 4px;
+    }
+
+    .tori-player-shell .tori-header-btn {
+        padding: 6px 9px;
+        font-size: 12px;
+    }
+
+    .tori-player-main {
+        padding: 8px;
+    }
+
+    .tori-player-card {
+        max-height: 100%;
+        padding: 12px;
     }
 
     .tori-listing-headline {
