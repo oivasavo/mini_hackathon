@@ -19,7 +19,7 @@
 }
 
 .tori-header-inner--wide {
-    max-width: 1240px;
+    max-width: 1400px;
 }
 
 .tori-host-chip {
@@ -178,9 +178,9 @@
 .tori-host-main {
     flex: 1;
     width: 100%;
-    max-width: 1240px;
+    max-width: 1400px;
     margin: 0 auto;
-    padding: 20px 18px 36px;
+    padding: 20px 20px 36px;
     box-sizing: border-box;
 }
 
@@ -322,7 +322,42 @@
 .tori-timer-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--tori-red-bright), var(--tori-red-dark));
-    transition: width 0.25s linear;
+    will-change: width;
+}
+
+/* 3-2-1 Countdown Overlay between hints */
+.tori-countdown-overlay {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 360px;
+    text-align: center;
+}
+
+.tori-countdown-overlay--sm {
+    min-height: 240px;
+}
+
+.tori-countdown-label {
+    font-size: 24px;
+    font-weight: 900;
+    color: var(--tori-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.tori-countdown-num {
+    font-size: 120px;
+    font-weight: 900;
+    line-height: 1;
+    color: var(--tori-red);
+    font-variant-numeric: tabular-nums;
+}
+
+.tori-countdown-overlay--sm .tori-countdown-num {
+    font-size: 96px;
 }
 
 .tori-steps-row {
@@ -580,10 +615,10 @@
 }
 
 .tori-reveal-thumb {
-    width: 112px;
-    height: 74px;
+    width: 140px;
+    height: 92px;
     object-fit: cover;
-    border-radius: 10px;
+    border-radius: 12px;
     border: 1.5px solid var(--tori-red-tint);
     flex-shrink: 0;
 }
@@ -593,16 +628,14 @@
 }
 
 .tori-reveal-kicker {
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: 20px;
+    font-weight: 900;
     color: var(--tori-red);
 }
 
 .tori-reveal-headline {
     margin: 4px 0 0;
-    font-size: 22px;
+    font-size: 30px;
     font-weight: 900;
     color: var(--tori-ink);
 }
@@ -610,15 +643,15 @@
 .tori-reveal-price-box {
     background: linear-gradient(135deg, #15803d, #16a34a);
     color: #ffffff;
-    border-radius: 14px;
-    padding: 12px 22px;
+    border-radius: 16px;
+    padding: 16px 30px;
     text-align: center;
     flex-shrink: 0;
 }
 
 .tori-reveal-price-label {
     display: block;
-    font-size: 11px;
+    font-size: 14px;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -626,16 +659,17 @@
 }
 
 .tori-reveal-price {
-    font-size: 34px;
+    font-size: 46px;
     font-weight: 900;
-    line-height: 1.1;
+    line-height: 1.08;
 }
 
-.tori-results-columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    gap: 18px;
-    align-items: start;
+.tori-graph-panel {
+    padding: 24px 26px;
+}
+
+.tori-scoreboard-panel {
+    padding: 22px 26px;
 }
 
 .tori-results-footer {
@@ -644,7 +678,9 @@
 }
 
 .tori-results-footer .tori-btn {
-    min-width: 280px;
+    min-width: 320px;
+    min-height: 60px;
+    font-size: 20px;
     background: #ffffff;
     color: var(--tori-red-dark);
     box-shadow: 0 10px 26px rgba(96, 10, 15, 0.25);
@@ -668,27 +704,27 @@
 }
 
 .tori-chart-legend {
-    margin-top: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
 }
 
 .tori-chart-legend-item {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     flex-wrap: wrap;
-    font-size: 13px;
-    padding: 6px 10px;
-    border-radius: 8px;
+    font-size: 17px;
+    padding: 10px 14px;
+    border-radius: 10px;
     background: #fffafa;
-    border: 1px solid #f0dfe1;
+    border: 1.5px solid #f0dfe1;
 }
 
 .tori-legend-swatch {
-    width: 12px;
-    height: 12px;
+    width: 15px;
+    height: 15px;
     border-radius: 50%;
     flex-shrink: 0;
 }
@@ -727,7 +763,20 @@
 .tori-score-table {
     width: 100%;
     border-collapse: collapse;
+    font-size: 15px;
+}
+
+.tori-score-table--lg {
+    font-size: 20px;
+}
+
+.tori-score-table--lg th {
     font-size: 14px;
+    padding: 12px 14px;
+}
+
+.tori-score-table--lg td {
+    padding: 14px;
 }
 
 .tori-score-table th {

@@ -647,8 +647,9 @@
 }
 
 /* View visibility helpers */
+.is-hidden,
 .tori-view.is-hidden {
-    display: none;
+    display: none !important;
 }
 
 /* Subtle Shake on invalid submit */

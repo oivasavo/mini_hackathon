@@ -6,7 +6,8 @@ export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
 export const PHASE_DURATIONS_SEC = {
     part1: 15,
     part2: 20,
-    part3: 45
+    part3: 45,
+    countdown: 3
 };
 
 function createEmptyRoundGuesses ()
@@ -36,7 +37,8 @@ export class GameEngine
 
         this.totalRounds = 5;
         this.currentRound = 0; // 1-based during gameplay
-        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'round_results' | 'game_over'
+        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'countdown' | 'round_results' | 'game_over'
+        this.nextPhase = null;  // 'part2' | 'part3' during 'countdown'
         this.paused = false;
 
         this.listings = [];
@@ -62,9 +64,6 @@ export class GameEngine
         return true;
     }
 
-    /**
-     * Adds a player or inherits an existing/previous player's points if names match (case-insensitive).
-     */
     addOrReclaimPlayer (playerId, rawName)
     {
         const name = sanitizePlayerName(rawName);
@@ -126,12 +125,10 @@ export class GameEngine
 
         if (this.phase === 'waiting')
         {
-            // In waiting lobby, leaving removes the player from the list
             this.players.splice(idx, 1);
         }
         else
         {
-            // During/after a match, keep their record so points stay on scoreboard and can be inherited on rejoin
             this.players[idx].connected = false;
         }
 
@@ -147,7 +144,6 @@ export class GameEngine
 
         this._stopTimer();
 
-        // Remove any disconnected ghosts from a previous match and reset scores for fresh game
         this.players = this.players
             .filter((p) => p.connected)
             .map((p) => ({
@@ -161,6 +157,7 @@ export class GameEngine
         this.listings = pickRoundListings(this.totalRounds);
         this.currentRound = 1;
         this.lastRoundSummary = null;
+        this.nextPhase = null;
         this.paused = false;
 
         this._enterPhase('part1');
@@ -171,6 +168,7 @@ export class GameEngine
     {
         this._stopTimer();
         this.phase = 'waiting';
+        this.nextPhase = null;
         this.currentRound = 0;
         this.paused = false;
         this.lastRoundSummary = null;
@@ -225,6 +223,7 @@ export class GameEngine
         {
             this._stopTimer();
             this.phase = 'game_over';
+            this.nextPhase = null;
             this.paused = false;
             this._notify();
             return true;
@@ -232,6 +231,7 @@ export class GameEngine
 
         this.currentRound += 1;
         this.lastRoundSummary = null;
+        this.nextPhase = null;
         for (const player of this.players)
         {
             player.currentRound = createEmptyRoundGuesses();
@@ -243,7 +243,7 @@ export class GameEngine
 
     submitGuess (playerId, rawValue)
     {
-        if (!this._isTimedPhase() || this.paused)
+        if (!this._isGuessingPhase() || this.paused)
         {
             return false;
         }
@@ -287,7 +287,7 @@ export class GameEngine
 
     keepGuess (playerId)
     {
-        if (!this._isTimedPhase() || this.paused)
+        if (!this._isGuessingPhase() || this.paused)
         {
             return false;
         }
@@ -350,15 +350,21 @@ export class GameEngine
         return num;
     }
 
-    _isTimedPhase ()
+    _isGuessingPhase ()
     {
         return this.phase === 'part1' || this.phase === 'part2' || this.phase === 'part3';
     }
 
-    _enterPhase (phaseName)
+    _isTimedPhase ()
+    {
+        return this._isGuessingPhase() || this.phase === 'countdown';
+    }
+
+    _enterPhase (phaseName, nextPhase = null)
     {
         this._stopTimer();
         this.phase = phaseName;
+        this.nextPhase = nextPhase;
         this.paused = false;
 
         const durationSec = PHASE_DURATIONS_SEC[phaseName] || 0;
@@ -369,7 +375,7 @@ export class GameEngine
 
         if (durationSec > 0)
         {
-            this._tickInterval = setInterval(() => this._tick(), 250);
+            this._tickInterval = setInterval(() => this._tick(), 100);
         }
 
         this._notify();
@@ -406,13 +412,13 @@ export class GameEngine
     {
         if (this.phase === 'part1')
         {
-            this._enterPhase('part2');
+            // 3, 2, 1 countdown before revealing Image (part2)
+            this._enterPhase('countdown', 'part2');
             return;
         }
 
         if (this.phase === 'part2')
         {
-            // Carry forward unsubmitted Part 1 guesses as kept
             for (const player of this.players)
             {
                 const cr = player.currentRound;
@@ -422,13 +428,20 @@ export class GameEngine
                     cr.keptPart2 = true;
                 }
             }
-            this._enterPhase('part3');
+            // 3, 2, 1 countdown before revealing Description (part3)
+            this._enterPhase('countdown', 'part3');
+            return;
+        }
+
+        if (this.phase === 'countdown')
+        {
+            const target = this.nextPhase || 'part2';
+            this._enterPhase(target, null);
             return;
         }
 
         if (this.phase === 'part3')
         {
-            // Carry forward unsubmitted Part 2 guesses as kept
             for (const player of this.players)
             {
                 const cr = player.currentRound;
@@ -447,6 +460,7 @@ export class GameEngine
     {
         this._stopTimer();
         this.phase = 'round_results';
+        this.nextPhase = null;
         this.paused = false;
         this.timeRemainingMs = 0;
 
@@ -473,8 +487,9 @@ export class GameEngine
                 keptPart3: cr.keptPart3,
                 finalGuess: score.finalGuess,
                 percentOff: score.percentOff,
-                basePoints: score.basePoints,
-                multiplier: score.multiplier,
+                part1Points: score.part1Points,
+                part2Points: score.part2Points,
+                part3Points: score.part3Points,
                 pointsEarned: score.totalPoints,
                 totalPointsAfter: player.totalPoints
             };
@@ -540,14 +555,22 @@ export class GameEngine
             price: null
         };
 
-        if (this.phase === 'part2' || this.phase === 'part3' || this.phase === 'round_results')
+        // Keep image visible during part2, countdown->part3, part3, round_results
+        if (
+            this.phase === 'part2' ||
+            (this.phase === 'countdown' && this.nextPhase === 'part3') ||
+            this.phase === 'part3' ||
+            this.phase === 'round_results'
+        )
         {
             visible.image = listing.image;
         }
+
         if (this.phase === 'part3' || this.phase === 'round_results')
         {
             visible.description = listing.description;
         }
+
         if (this.phase === 'round_results')
         {
             visible.price = listing.price;
@@ -599,9 +622,12 @@ export class GameEngine
             code: meta.code || null,
             mode: meta.mode || null,
             phase: this.phase,
+            nextPhase: this.nextPhase,
             paused: this.paused,
             totalRounds: this.totalRounds,
             currentRound: this.currentRound,
+            timeRemainingMs: Math.round(this.timeRemainingMs),
+            phaseDurationMs: this.phaseDurationMs,
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
             listing: this._getVisibleListing(),
@@ -613,11 +639,6 @@ export class GameEngine
         };
     }
 
-    /**
-     * Private player state:
-     *  - In 'waiting': exposes player names & count (excluding host) for the waiting area.
-     *  - During/after gameplay: ONLY exposes this player's own points and guesses.
-     */
     getPlayerView (playerId, meta = {})
     {
         const player = this.players.find((p) => p.id === playerId) || null;
@@ -628,13 +649,15 @@ export class GameEngine
             code: meta.code || null,
             mode: meta.mode || null,
             phase: this.phase,
+            nextPhase: this.nextPhase,
             paused: this.paused,
             totalRounds: this.totalRounds,
             currentRound: this.currentRound,
+            timeRemainingMs: Math.round(this.timeRemainingMs),
+            phaseDurationMs: this.phaseDurationMs,
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
             listing: this._getVisibleListing(),
-            // Lobby list only shown in waiting area; during gameplay players only see their own data
             lobbyPlayers: isWaiting
                 ? this.players.map((p) => ({ id: p.id, name: p.name }))
                 : null,
