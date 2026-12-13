@@ -11,8 +11,7 @@ export const PHASE_DURATIONS_SEC = {
     betweenHintsCountdown: 1
 };
 
-function createEmptyRoundGuesses ()
-{
+function createEmptyRoundGuesses() {
     return {
         part1: null,
         part2: null,
@@ -26,16 +25,13 @@ function createEmptyRoundGuesses ()
     };
 }
 
-function sanitizePlayerName (rawName)
-{
+function sanitizePlayerName(rawName) {
     return String(rawName ?? '').trim().slice(0, 20);
 }
 
-export class GameEngine
-{
-    constructor ({ onStateChange } = {})
-    {
-        this.onStateChange = onStateChange || (() => {});
+export class GameEngine {
+    constructor({ onStateChange } = {}) {
+        this.onStateChange = onStateChange || (() => { });
 
         this.totalRounds = 5;
         this.matchRounds = 5;
@@ -58,11 +54,9 @@ export class GameEngine
         this._tickInterval = null;
     }
 
-    setTotalRounds (count)
-    {
+    setTotalRounds(count) {
         const numeric = Number(count);
-        if (this.phase !== 'waiting' || !ALLOWED_ROUND_COUNTS.includes(numeric))
-        {
+        if (this.phase !== 'waiting' || !ALLOWED_ROUND_COUNTS.includes(numeric)) {
             return false;
         }
         this.totalRounds = numeric;
@@ -70,25 +64,20 @@ export class GameEngine
         return true;
     }
 
-    toggleCategory (category)
-    {
-        if (this.phase !== 'waiting' || !ALL_CATEGORIES.includes(category))
-        {
+    toggleCategory(category) {
+        if (this.phase !== 'waiting' || !ALL_CATEGORIES.includes(category)) {
             return false;
         }
 
         const idx = this.selectedCategories.indexOf(category);
-        if (idx >= 0)
-        {
+        if (idx >= 0) {
             // Keep at least one category enabled
-            if (this.selectedCategories.length <= 1)
-            {
+            if (this.selectedCategories.length <= 1) {
                 return false;
             }
             this.selectedCategories.splice(idx, 1);
         }
-        else
-        {
+        else {
             this.selectedCategories.push(category);
         }
 
@@ -96,39 +85,32 @@ export class GameEngine
         return true;
     }
 
-    setAllCategories (enabled)
-    {
-        if (this.phase !== 'waiting')
-        {
+    setAllCategories(enabled) {
+        if (this.phase !== 'waiting') {
             return false;
         }
-        if (enabled)
-        {
+        if (enabled) {
             this.selectedCategories = [...ALL_CATEGORIES];
         }
         this._notify();
         return true;
     }
 
-    getAvailableListingCount ()
-    {
+    getAvailableListingCount() {
         const allowed = new Set(this.selectedCategories);
         return LISTING_TEMPLATES.filter((item) => allowed.has(item.category) && !this.usedListingIds.has(item.id)).length;
     }
 
-    addOrReclaimPlayer (playerId, rawName)
-    {
+    addOrReclaimPlayer(playerId, rawName) {
         const name = sanitizePlayerName(rawName);
-        if (!name)
-        {
+        if (!name) {
             return null;
         }
 
         const normalized = name.toLowerCase();
         const existing = this.players.find((p) => p.name.toLowerCase() === normalized);
 
-        if (existing)
-        {
+        if (existing) {
             const previousId = existing.id;
             const inheritedPoints = existing.totalPoints;
             const inherited = this.phase !== 'waiting' && (existing.totalPoints > 0 || existing.history.length > 0 || !existing.connected);
@@ -167,20 +149,16 @@ export class GameEngine
         };
     }
 
-    handlePlayerDisconnect (playerId)
-    {
+    handlePlayerDisconnect(playerId) {
         const idx = this.players.findIndex((p) => p.id === playerId);
-        if (idx === -1)
-        {
+        if (idx === -1) {
             return;
         }
 
-        if (this.phase === 'waiting')
-        {
+        if (this.phase === 'waiting') {
             this.players.splice(idx, 1);
         }
-        else
-        {
+        else {
             this.players[idx].connected = false;
             this._checkAllGuessedJumpToThree();
         }
@@ -188,21 +166,17 @@ export class GameEngine
         this._notify();
     }
 
-    startGame ()
-    {
-        if (this.phase !== 'waiting' && this.phase !== 'game_over')
-        {
+    startGame() {
+        if (this.phase !== 'waiting' && this.phase !== 'game_over') {
             return false;
         }
 
         const picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds);
-        if (picked.length === 0)
-        {
+        if (picked.length === 0) {
             return false;
         }
 
-        for (const item of picked)
-        {
+        for (const item of picked) {
             this.usedListingIds.add(item.id);
         }
 
@@ -229,8 +203,7 @@ export class GameEngine
         return true;
     }
 
-    returnToLobby ()
-    {
+    returnToLobby() {
         this._stopTimer();
         this.phase = 'waiting';
         this.nextPhase = null;
@@ -250,26 +223,21 @@ export class GameEngine
         this._notify();
     }
 
-    togglePause ()
-    {
-        if (!this._isTimedPhase())
-        {
+    togglePause() {
+        if (!this._isTimedPhase()) {
             return false;
         }
 
         this.paused = !this.paused;
-        if (!this.paused)
-        {
+        if (!this.paused) {
             this._lastTickAt = Date.now();
         }
         this._notify();
         return this.paused;
     }
 
-    skipCurrentPhase ()
-    {
-        if (!this._isTimedPhase())
-        {
+    skipCurrentPhase() {
+        if (!this._isTimedPhase()) {
             return false;
         }
         this.paused = false;
@@ -277,15 +245,12 @@ export class GameEngine
         return true;
     }
 
-    nextRound ()
-    {
-        if (this.phase !== 'round_results')
-        {
+    nextRound() {
+        if (this.phase !== 'round_results') {
             return false;
         }
 
-        if (this.currentRound >= this.matchRounds)
-        {
+        if (this.currentRound >= this.matchRounds) {
             this._stopTimer();
             this.phase = 'game_over';
             this.nextPhase = null;
@@ -296,8 +261,7 @@ export class GameEngine
 
         this.currentRound += 1;
         this.lastRoundSummary = null;
-        for (const player of this.players)
-        {
+        for (const player of this.players) {
             player.currentRound = createEmptyRoundGuesses();
         }
 
@@ -310,22 +274,18 @@ export class GameEngine
      * Stores an unsubmitted draft price typed by the player.
      * Used ONLY if the player has not submitted a guess in the current part when time runs out.
      */
-    setDraftGuess (playerId, rawValue)
-    {
-        if (!this._isGuessingPhase() || this.paused)
-        {
+    setDraftGuess(playerId, rawValue) {
+        if (!this._isGuessingPhase() || this.paused) {
             return false;
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player)
-        {
+        if (!player) {
             return false;
         }
 
         const str = String(rawValue ?? '').trim();
-        if (str === '')
-        {
+        if (str === '') {
             player.currentRound.draft = null;
             return true;
         }
@@ -335,41 +295,34 @@ export class GameEngine
         return parsed !== null;
     }
 
-    submitGuess (playerId, rawValue)
-    {
-        if (!this._isGuessingPhase() || this.paused)
-        {
+    submitGuess(playerId, rawValue) {
+        if (!this._isGuessingPhase() || this.paused) {
             return false;
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player)
-        {
+        if (!player) {
             return false;
         }
 
         const parsed = this._parseWholeEuro(rawValue);
-        if (parsed === null)
-        {
+        if (parsed === null) {
             return false;
         }
 
         const cr = player.currentRound;
         cr.draft = null;
 
-        if (this.phase === 'part1')
-        {
+        if (this.phase === 'part1') {
             cr.part1 = parsed;
             cr.part1Submitted = true;
         }
-        else if (this.phase === 'part2')
-        {
+        else if (this.phase === 'part2') {
             cr.part2 = parsed;
             cr.part2Submitted = true;
             cr.keptPart2 = cr.part1 !== null && parsed === cr.part1;
         }
-        else if (this.phase === 'part3')
-        {
+        else if (this.phase === 'part3') {
             const prev = cr.part2 ?? cr.part1;
             cr.part3 = parsed;
             cr.part3Submitted = true;
@@ -381,26 +334,21 @@ export class GameEngine
         return true;
     }
 
-    keepGuess (playerId)
-    {
-        if (!this._isGuessingPhase() || this.paused)
-        {
+    keepGuess(playerId) {
+        if (!this._isGuessingPhase() || this.paused) {
             return false;
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player)
-        {
+        if (!player) {
             return false;
         }
 
         const cr = player.currentRound;
         cr.draft = null;
 
-        if (this.phase === 'part2')
-        {
-            if (cr.part1 === null)
-            {
+        if (this.phase === 'part2') {
+            if (cr.part1 === null) {
                 return false;
             }
             cr.part2 = cr.part1;
@@ -411,11 +359,9 @@ export class GameEngine
             return true;
         }
 
-        if (this.phase === 'part3')
-        {
+        if (this.phase === 'part3') {
             const prev = cr.part2 ?? cr.part1;
-            if (prev === null)
-            {
+            if (prev === null) {
                 return false;
             }
             cr.part3 = prev;
@@ -429,75 +375,61 @@ export class GameEngine
         return false;
     }
 
-    destroy ()
-    {
+    destroy() {
         this._stopTimer();
     }
 
-    _parseWholeEuro (rawValue)
-    {
+    _parseWholeEuro(rawValue) {
         const str = String(rawValue ?? '').trim();
-        if (!/^\d+$/.test(str))
-        {
+        if (!/^\d+$/.test(str)) {
             return null;
         }
         const num = Number.parseInt(str, 10);
-        if (!Number.isFinite(num) || num < 0 || num > 10000000)
-        {
+        if (!Number.isFinite(num) || num < 0 || num > 10000000) {
             return null;
         }
         return num;
     }
 
-    _isGuessingPhase ()
-    {
+    _isGuessingPhase() {
         return this.phase === 'part1' || this.phase === 'part2' || this.phase === 'part3';
     }
 
-    _isTimedPhase ()
-    {
+    _isTimedPhase() {
         return this._isGuessingPhase() || this.phase === 'countdown';
     }
 
-    _checkAllGuessedJumpToThree ()
-    {
-        if (!this._isGuessingPhase() || this.paused)
-        {
+    _checkAllGuessedJumpToThree() {
+        if (!this._isGuessingPhase() || this.paused) {
             return;
         }
 
         const connected = this.players.filter((p) => p.connected);
-        if (connected.length === 0)
-        {
+        if (connected.length === 0) {
             return;
         }
 
         const allGuessed = connected.every((p) => this._hasGuessedCurrentPart(p));
-        if (allGuessed && this.timeRemainingMs > 3000)
-        {
+        if (allGuessed && this.timeRemainingMs > 3000) {
             this.timeRemainingMs = 3000;
             this._lastBroadcastSec = 3;
             this._lastTickAt = Date.now();
         }
     }
 
-    _clearAllDrafts ()
-    {
-        for (const player of this.players)
-        {
+    _clearAllDrafts() {
+        for (const player of this.players) {
             player.currentRound.draft = null;
         }
     }
 
-    _enterPhase (phaseName, nextPhase = null, customDurationSec = null)
-    {
+    _enterPhase(phaseName, nextPhase = null, customDurationSec = null) {
         this._stopTimer();
         this.phase = phaseName;
         this.nextPhase = nextPhase;
         this.paused = false;
 
-        if (this._isGuessingPhase())
-        {
+        if (this._isGuessingPhase()) {
             this._clearAllDrafts();
         }
 
@@ -509,18 +441,15 @@ export class GameEngine
         this._lastTickAt = Date.now();
         this._lastBroadcastSec = durationSec;
 
-        if (durationSec > 0)
-        {
+        if (durationSec > 0) {
             this._tickInterval = setInterval(() => this._tick(), 100);
         }
 
         this._notify();
     }
 
-    _tick ()
-    {
-        if (!this._isTimedPhase() || this.paused)
-        {
+    _tick() {
+        if (!this._isTimedPhase() || this.paused) {
             return;
         }
 
@@ -531,28 +460,22 @@ export class GameEngine
         this.timeRemainingMs = Math.max(0, this.timeRemainingMs - elapsed);
         const remainingSec = Math.ceil(this.timeRemainingMs / 1000);
 
-        if (this.timeRemainingMs <= 0)
-        {
+        if (this.timeRemainingMs <= 0) {
             this._advanceFromTimedPhase();
             return;
         }
 
-        if (remainingSec !== this._lastBroadcastSec)
-        {
+        if (remainingSec !== this._lastBroadcastSec) {
             this._lastBroadcastSec = remainingSec;
             this._notify();
         }
     }
 
-    _advanceFromTimedPhase ()
-    {
-        if (this.phase === 'part1')
-        {
-            for (const player of this.players)
-            {
+    _advanceFromTimedPhase() {
+        if (this.phase === 'part1') {
+            for (const player of this.players) {
                 const cr = player.currentRound;
-                if (!cr.part1Submitted && cr.draft !== null)
-                {
+                if (!cr.part1Submitted && cr.draft !== null) {
                     cr.part1 = cr.draft;
                     cr.part1Submitted = true;
                 }
@@ -563,21 +486,16 @@ export class GameEngine
             return;
         }
 
-        if (this.phase === 'part2')
-        {
-            for (const player of this.players)
-            {
+        if (this.phase === 'part2') {
+            for (const player of this.players) {
                 const cr = player.currentRound;
-                if (!cr.part2Submitted)
-                {
-                    if (cr.draft !== null)
-                    {
+                if (!cr.part2Submitted) {
+                    if (cr.draft !== null) {
                         cr.part2 = cr.draft;
                         cr.part2Submitted = true;
                         cr.keptPart2 = cr.part1 !== null && cr.draft === cr.part1;
                     }
-                    else if (cr.part1 !== null)
-                    {
+                    else if (cr.part1 !== null) {
                         cr.part2 = cr.part1;
                         cr.keptPart2 = true;
                     }
@@ -589,29 +507,23 @@ export class GameEngine
             return;
         }
 
-        if (this.phase === 'countdown')
-        {
+        if (this.phase === 'countdown') {
             const target = this.nextPhase || 'part1';
             this._enterPhase(target, null);
             return;
         }
 
-        if (this.phase === 'part3')
-        {
-            for (const player of this.players)
-            {
+        if (this.phase === 'part3') {
+            for (const player of this.players) {
                 const cr = player.currentRound;
                 const prev = cr.part2 ?? cr.part1;
-                if (!cr.part3Submitted)
-                {
-                    if (cr.draft !== null)
-                    {
+                if (!cr.part3Submitted) {
+                    if (cr.draft !== null) {
                         cr.part3 = cr.draft;
                         cr.part3Submitted = true;
                         cr.keptPart3 = prev !== null && cr.draft === prev;
                     }
-                    else if (prev !== null)
-                    {
+                    else if (prev !== null) {
                         cr.part3 = prev;
                         cr.keptPart3 = true;
                     }
@@ -622,8 +534,7 @@ export class GameEngine
         }
     }
 
-    _finishRound ()
-    {
+    _finishRound() {
         this._stopTimer();
         this.phase = 'round_results';
         this.nextPhase = null;
@@ -635,8 +546,7 @@ export class GameEngine
 
         const roundRows = [];
 
-        for (const player of this.players)
-        {
+        for (const player of this.players) {
             const cr = player.currentRound;
             const score = calculateRoundScore(cr, actualPrice);
 
@@ -685,17 +595,13 @@ export class GameEngine
         this._notify();
     }
 
-    _computeGameHighlights ()
-    {
+    _computeGameHighlights() {
         let bestAnswer = null;
         let worstAnswer = null;
 
-        for (const player of this.players)
-        {
-            for (const entry of player.history)
-            {
-                if (entry.finalGuess === null || entry.finalGuess === undefined || entry.percentOff === null)
-                {
+        for (const player of this.players) {
+            for (const entry of player.history) {
+                if (entry.finalGuess === null || entry.finalGuess === undefined || entry.percentOff === null) {
                     continue;
                 }
 
@@ -716,8 +622,7 @@ export class GameEngine
                     candidate.percentOff < bestAnswer.percentOff ||
                     (candidate.percentOff === bestAnswer.percentOff && candidate.diff < bestAnswer.diff) ||
                     (candidate.percentOff === bestAnswer.percentOff && candidate.diff === bestAnswer.diff && candidate.pointsEarned > bestAnswer.pointsEarned)
-                )
-                {
+                ) {
                     bestAnswer = candidate;
                 }
 
@@ -725,8 +630,7 @@ export class GameEngine
                     !worstAnswer ||
                     candidate.percentOff > worstAnswer.percentOff ||
                     (candidate.percentOff === worstAnswer.percentOff && candidate.diff > worstAnswer.diff)
-                )
-                {
+                ) {
                     worstAnswer = candidate;
                 }
             }
@@ -735,35 +639,28 @@ export class GameEngine
         return { bestAnswer, worstAnswer };
     }
 
-    _stopTimer ()
-    {
-        if (this._tickInterval)
-        {
+    _stopTimer() {
+        if (this._tickInterval) {
             clearInterval(this._tickInterval);
             this._tickInterval = null;
         }
     }
 
-    getCurrentListing ()
-    {
-        if (this.currentRound < 1 || this.currentRound > this.listings.length)
-        {
+    getCurrentListing() {
+        if (this.currentRound < 1 || this.currentRound > this.listings.length) {
             return null;
         }
         return this.listings[this.currentRound - 1];
     }
 
-    _getVisibleListing ()
-    {
+    _getVisibleListing() {
         const listing = this.getCurrentListing();
-        if (!listing)
-        {
+        if (!listing) {
             return null;
         }
 
         // Do not leak headline before part1 starts during the 2-1 round start countdown
-        if (this.phase === 'countdown' && this.nextPhase === 'part1')
-        {
+        if (this.phase === 'countdown' && this.nextPhase === 'part1') {
             return null;
         }
 
@@ -782,43 +679,35 @@ export class GameEngine
             (this.phase === 'countdown' && this.nextPhase === 'part3') ||
             this.phase === 'part3' ||
             this.phase === 'round_results'
-        )
-        {
+        ) {
             visible.image = listing.image;
         }
 
-        if (this.phase === 'part3' || this.phase === 'round_results')
-        {
+        if (this.phase === 'part3' || this.phase === 'round_results') {
             visible.description = listing.description;
         }
 
-        if (this.phase === 'round_results')
-        {
+        if (this.phase === 'round_results') {
             visible.price = listing.price;
         }
 
         return visible;
     }
 
-    _hasGuessedCurrentPart (player)
-    {
-        if (this.phase === 'part1')
-        {
+    _hasGuessedCurrentPart(player) {
+        if (this.phase === 'part1') {
             return Boolean(player.currentRound.part1Submitted);
         }
-        if (this.phase === 'part2')
-        {
+        if (this.phase === 'part2') {
             return Boolean(player.currentRound.part2Submitted);
         }
-        if (this.phase === 'part3')
-        {
+        if (this.phase === 'part3') {
             return Boolean(player.currentRound.part3Submitted);
         }
         return false;
     }
 
-    _getRankedPlayers ()
-    {
+    _getRankedPlayers() {
         return [...this.players]
             .sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name))
             .map((p, index) => ({
@@ -832,8 +721,7 @@ export class GameEngine
             }));
     }
 
-    getHostView (meta = {})
-    {
+    getHostView(meta = {}) {
         const rankedPlayers = this._getRankedPlayers();
         const connectedPlayers = rankedPlayers.filter((p) => p.connected);
         const guessedCount = connectedPlayers.filter((p) => p.hasGuessed).length;
@@ -865,8 +753,7 @@ export class GameEngine
         };
     }
 
-    getPlayerView (playerId, meta = {})
-    {
+    getPlayerView(playerId, meta = {}) {
         const player = this.players.find((p) => p.id === playerId) || null;
         const isWaiting = this.phase === 'waiting';
         const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
@@ -903,8 +790,7 @@ export class GameEngine
         };
     }
 
-    _notify ()
-    {
+    _notify() {
         this.onStateChange();
     }
 }
