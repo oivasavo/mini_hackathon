@@ -1,10 +1,10 @@
 import { renderRoundGuessGraph } from './RoundChart';
 import { renderQuiplashAvatarHtml } from '../data/characters';
-import { PART_MAX_POINTS, KEEP_MULTIPLIER } from '../game/scoring';
+import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
 
 const PHASE_LABELS = {
-    part1: { step: 1, title: 'Text' },
+    part1: { step: 1, title: 'Title' },
     part2: { step: 2, title: 'Image' },
     part3: { step: 3, title: 'Description' }
 };
@@ -137,10 +137,11 @@ export class HostGameView
                             ⏸ PAUSED
                         </div>
 
-                        <!-- 3-2-1 Countdown Banner between hints -->
+                        <!-- Countdown / Next Hint Banner -->
                         <div class="tori-countdown-overlay is-hidden" data-el="countdownBox">
-                            <span class="tori-countdown-label" data-el="countdownLabel">Next: Image</span>
-                            <span class="tori-countdown-num" data-el="countdownNum">3</span>
+                            <span class="tori-countdown-kicker is-hidden" data-el="countdownRound">Round 1/5</span>
+                            <span class="tori-countdown-label" data-el="countdownLabel">Title</span>
+                            <span class="tori-countdown-num" data-el="countdownNum">2</span>
                         </div>
 
                         <div data-el="activeListingWrap">
@@ -160,7 +161,7 @@ export class HostGameView
                             </div>
 
                             <div class="tori-steps-row" data-el="phaseSteps">
-                                <span class="tori-step-pill" data-step="1">Text • ${PART_MAX_POINTS.part1} pts</span>
+                                <span class="tori-step-pill" data-step="1">Title • ${PART_MAX_POINTS.part1} pts</span>
                                 <span class="tori-step-pill" data-step="2">Image • ${PART_MAX_POINTS.part2} pts</span>
                                 <span class="tori-step-pill" data-step="3">Description • ${PART_MAX_POINTS.part3} pts</span>
                             </div>
@@ -276,6 +277,7 @@ export class HostGameView
             activeStage: q('[data-el="activeStage"]'),
             pausedBanner: q('[data-el="pausedBanner"]'),
             countdownBox: q('[data-el="countdownBox"]'),
+            countdownRound: q('[data-el="countdownRound"]'),
             countdownLabel: q('[data-el="countdownLabel"]'),
             countdownNum: q('[data-el="countdownNum"]'),
             activeListingWrap: q('[data-el="activeListingWrap"]'),
@@ -481,9 +483,11 @@ export class HostGameView
 
             if (state.nextPhase === 'part1')
             {
-                // Round launch keeps 2, 1 countdown
-                this.els.countdownLabel.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
-                this.els.countdownLabel.classList.remove('tori-countdown-label--hero');
+                // Round launch shows Round X/N + "Title" + 2, 1 countdown
+                this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
+                this.els.countdownRound.classList.remove('is-hidden');
+                this.els.countdownLabel.textContent = 'Title';
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
                 this.els.countdownNum.classList.remove('is-hidden');
             }
@@ -491,6 +495,7 @@ export class HostGameView
             {
                 // Between parts of a round: NO timer number, just huge next hint name
                 const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
+                this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
@@ -505,9 +510,7 @@ export class HostGameView
             this.els.phaseTitle.textContent = meta.title;
 
             const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
-            this.els.maxPointsText.textContent = state.phase === 'part1'
-                ? `Max ${baseMax} pts`
-                : `Max ${baseMax} pts (Keep: ${baseMax * KEEP_MULTIPLIER} pts)`;
+            this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
 
             const sec = Math.max(0, state.timeRemainingSec ?? 0);
             this.els.timerValue.textContent = `${sec}s`;
@@ -692,9 +695,16 @@ export class HostGameView
             if (best)
             {
                 const bestChar = renderQuiplashAvatarHtml(best.characterId, { mood: 'happy', size: 'lg' });
+                const bestImg = best.image
+                    ? `<img class="tori-highlight-thumb" src="${escapeHtml(best.image)}" alt="" />`
+                    : '';
                 cards.push(`
                     <section class="tori-panel tori-highlight-panel tori-highlight-panel--best">
                         <span class="tori-highlight-tag">🎯 Best Answer</span>
+                        <div class="tori-highlight-listing">
+                            ${bestImg}
+                            <div class="tori-highlight-title">${escapeHtml(best.headline)}</div>
+                        </div>
                         <div class="tori-highlight-hero">
                             ${bestChar}
                             <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
@@ -710,9 +720,16 @@ export class HostGameView
             if (worst)
             {
                 const worstChar = renderQuiplashAvatarHtml(worst.characterId, { mood: 'sad', size: 'lg' });
+                const worstImg = worst.image
+                    ? `<img class="tori-highlight-thumb" src="${escapeHtml(worst.image)}" alt="" />`
+                    : '';
                 cards.push(`
                     <section class="tori-panel tori-highlight-panel tori-highlight-panel--worst">
                         <span class="tori-highlight-tag">💀 Worst Answer</span>
+                        <div class="tori-highlight-listing">
+                            ${worstImg}
+                            <div class="tori-highlight-title">${escapeHtml(worst.headline)}</div>
+                        </div>
                         <div class="tori-highlight-hero">
                             ${worstChar}
                             <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
@@ -737,7 +754,8 @@ export class HostGameView
         this.els.playAgainBtn.disabled = avail === 0;
         this.els.playAgainBtn.textContent = avail === 0 ? 'No Unused Listings Left' : 'Play Again';
 
-        this.els.finalScoreboard.innerHTML = players.length > 0
+        const remainingPlayers = players.slice(3);
+        this.els.finalScoreboard.innerHTML = remainingPlayers.length > 0
             ? `
                 <table class="tori-score-table tori-score-table--lg">
                     <thead>
@@ -748,9 +766,9 @@ export class HostGameView
                         </tr>
                     </thead>
                     <tbody>
-                        ${players.map((p) =>
+                        ${remainingPlayers.map((p) =>
                         {
-                            const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood: p.rank === 1 ? 'happy' : 'idle', size: 'sm' });
+                            const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood: 'idle', size: 'sm' });
                             return `
                                 <tr>
                                     <td class="tori-td-rank">${p.rank}</td>

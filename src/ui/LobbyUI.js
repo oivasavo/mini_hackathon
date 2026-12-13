@@ -20,6 +20,7 @@ export class LobbyUI
         this.busy = false;
         this.copyTimer = null;
         this._seenLobbyPlayerIds = new Set();
+        this._playerPositions = new Map();
 
         this._renderShell();
         this._cacheElements();
@@ -303,6 +304,7 @@ export class LobbyUI
         const q = (selector) => this.root.querySelector(selector);
         this.els = {
             root: this.root,
+            card: q('.tori-card'),
             alert: q('[data-el="alert"]'),
             headerStatusText: q('[data-el="headerStatusText"]'),
 
@@ -340,6 +342,7 @@ export class LobbyUI
             guestRoundsInfo: q('[data-el="guestRoundsInfo"]'),
             guestRoundsValue: q('[data-el="guestRoundsValue"]'),
 
+            playersHeader: q('.tori-players-header'),
             playerCountBadge: q('[data-el="playerCountBadge"]'),
             playerList: q('[data-el="playerList"]'),
             emptyPlayersMsg: q('[data-el="emptyPlayersMsg"]'),
@@ -607,12 +610,54 @@ export class LobbyUI
         }, 1600);
     }
 
+    _getOrCreateStagePosition (playerId)
+    {
+        if (this._playerPositions.has(playerId))
+        {
+            return this._playerPositions.get(playerId);
+        }
+
+        const existing = Array.from(this._playerPositions.values());
+        let best = { x: 14 + Math.random() * 72, y: 22 + Math.random() * 58 };
+        let bestMinDist = -1;
+
+        for (let i = 0; i < 20; i += 1)
+        {
+            const cand = {
+                x: 12 + Math.random() * 76,
+                y: 22 + Math.random() * 58
+            };
+            if (existing.length === 0)
+            {
+                best = cand;
+                break;
+            }
+            let minDist = Infinity;
+            for (const pt of existing)
+            {
+                const dx = cand.x - pt.x;
+                const dy = (cand.y - pt.y) * 0.75;
+                const dist = Math.hypot(dx, dy);
+                if (dist < minDist) minDist = dist;
+            }
+            if (minDist > bestMinDist)
+            {
+                bestMinDist = minDist;
+                best = cand;
+            }
+        }
+
+        this._playerPositions.set(playerId, best);
+        return best;
+    }
+
     _renderWaitingRoom (state)
     {
         const isHost = state.role === 'host';
-        const players = isHost ? (state.players || []) : (state.lobbyPlayers || []);
-        const count = players.length;
+        const players = isHost ? (state.players || []) : (state.me ? [state.me] : []);
+        const count = isHost ? players.length : (state.playerCount || players.length);
 
+        this.els.card.classList.toggle('tori-card--host-waiting', isHost);
         this.els.roomCodeDisplay.textContent = state.code || '---';
         this.els.hostTicketBadge.classList.toggle('is-hidden', !isHost);
 
@@ -663,63 +708,91 @@ export class LobbyUI
             this.els.launchGameBtn.disabled = avail === 0;
         }
 
-        // Player list (Host is NEVER included) — render animated Quiplash characters
+        // Host sees large scattered arena of all players; Players see ONLY their own figure & name
+        this.els.playersHeader.classList.toggle('is-hidden', !isHost);
         this.els.playerList.innerHTML = '';
-        this.els.emptyPlayersMsg.classList.toggle('is-hidden', count > 0);
 
-        const currentIds = new Set();
-        let anyNewJoined = false;
-        for (const player of players)
+        if (isHost)
         {
-            currentIds.add(player.id);
-            const isNew = !this._seenLobbyPlayerIds.has(player.id);
-            if (isNew && this._seenLobbyPlayerIds.size > 0)
+            this.els.playerList.className = players.length > 0 ? 'tori-stage-arena' : 'tori-stage-arena is-hidden';
+            this.els.emptyPlayersMsg.classList.toggle('is-hidden', players.length > 0);
+
+            const currentIds = new Set();
+            let anyNewJoined = false;
+
+            for (const player of players)
             {
-                anyNewJoined = true;
-            }
-            else if (isNew && isHost)
-            {
-                anyNewJoined = true;
-            }
+                currentIds.add(player.id);
+                const isNew = !this._seenLobbyPlayerIds.has(player.id);
+                if (isNew)
+                {
+                    anyNewJoined = true;
+                }
 
-            const li = document.createElement('li');
-            li.className = 'tori-player-item';
+                const pos = this._getOrCreateStagePosition(player.id);
 
-            const main = document.createElement('div');
-            main.className = 'tori-player-main';
+                const li = document.createElement('li');
+                li.className = 'tori-stage-player';
+                li.style.left = `${pos.x.toFixed(1)}%`;
+                li.style.top = `${pos.y.toFixed(1)}%`;
 
-            const avatar = createQuiplashAvatarElement(player.characterId, {
-                mood: 'idle',
-                size: 'md',
-                popIn: isNew
-            });
+                const avatar = createQuiplashAvatarElement(player.characterId, {
+                    mood: 'idle',
+                    size: 'xl',
+                    popIn: isNew
+                });
 
-            const nameSpan = document.createElement('span');
-            nameSpan.className = 'tori-player-name';
-            nameSpan.textContent = player.name;
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'tori-stage-name';
+                nameSpan.textContent = player.name;
 
-            main.appendChild(avatar);
-            main.appendChild(nameSpan);
-
-            const badges = document.createElement('div');
-            badges.className = 'tori-player-badges';
-
-            if (!isHost && state.me && player.id === state.me.id)
-            {
-                const youBadge = document.createElement('span');
-                youBadge.className = 'tori-badge-you';
-                youBadge.textContent = 'you';
-                badges.appendChild(youBadge);
+                li.appendChild(avatar);
+                li.appendChild(nameSpan);
+                this.els.playerList.appendChild(li);
             }
 
-            li.appendChild(main);
-            li.appendChild(badges);
-            this.els.playerList.appendChild(li);
+            // Prune positions for players who left
+            for (const existingId of this._playerPositions.keys())
+            {
+                if (!currentIds.has(existingId))
+                {
+                    this._playerPositions.delete(existingId);
+                }
+            }
+
+            this._seenLobbyPlayerIds = currentIds;
+            if (anyNewJoined)
+            {
+                soundFX.playJoin();
+            }
         }
-        this._seenLobbyPlayerIds = currentIds;
-        if (anyNewJoined)
+        else
         {
-            soundFX.playJoin();
+            this.els.playerList.className = 'tori-solo-stage';
+            this.els.emptyPlayersMsg.classList.add('is-hidden');
+
+            const me = state.me;
+            if (me)
+            {
+                const isNew = !this._seenLobbyPlayerIds.has(me.id);
+                const li = document.createElement('li');
+                li.className = 'tori-solo-player';
+
+                const avatar = createQuiplashAvatarElement(me.characterId, {
+                    mood: 'idle',
+                    size: 'xl',
+                    popIn: isNew
+                });
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'tori-solo-name';
+                nameSpan.textContent = me.name;
+
+                li.appendChild(avatar);
+                li.appendChild(nameSpan);
+                this.els.playerList.appendChild(li);
+                this._seenLobbyPlayerIds = new Set([me.id]);
+            }
         }
 
         // Launch Game button is strictly HOST ONLY
@@ -737,10 +810,14 @@ export class LobbyUI
 
         if (viewName === 'home')
         {
+            this.els.card.classList.remove('tori-card--host-waiting');
+            this._playerPositions.clear();
+            this._seenLobbyPlayerIds.clear();
             this.els.headerStatusText.textContent = 'Lobby';
         }
         else if (viewName === 'join')
         {
+            this.els.card.classList.remove('tori-card--host-waiting');
             const currentName = this.els.nameInput.value.trim();
             this.els.headerStatusText.textContent = currentName || 'Join Room';
         }

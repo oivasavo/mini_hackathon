@@ -4,8 +4,6 @@ export const PART_MAX_POINTS = {
     part3: 25
 };
 
-export const KEEP_MULTIPLIER = 1.5;
-
 /**
  * Exponential price-guessing score curve:
  *   points = maxPoints * e^(-5 * (d / 100))
@@ -60,18 +58,14 @@ export function calculatePercentOff (guess, actualPrice)
 /**
  * Calculates total round score across the 3 parts:
  *  - Part 1 max_points = 100
- *  - Part 2 max_points = keptPart2 ? 1.5 * 75 : 75
- *  - Part 3 max_points = keptPart3 ? 1.5 * 25 : 25
+ *  - Part 2 max_points = 75
+ *  - Part 3 max_points = 25
  */
 export function calculateRoundScore (roundGuesses, actualPrice)
 {
-    const p1Max = PART_MAX_POINTS.part1;
-    const p2Max = PART_MAX_POINTS.part2 * (roundGuesses.keptPart2 ? KEEP_MULTIPLIER : 1);
-    const p3Max = PART_MAX_POINTS.part3 * (roundGuesses.keptPart3 ? KEEP_MULTIPLIER : 1);
-
-    const p1Raw = calculatePartRawPoints(roundGuesses.part1, actualPrice, p1Max);
-    const p2Raw = calculatePartRawPoints(roundGuesses.part2, actualPrice, p2Max);
-    const p3Raw = calculatePartRawPoints(roundGuesses.part3, actualPrice, p3Max);
+    const p1Raw = calculatePartRawPoints(roundGuesses.part1, actualPrice, PART_MAX_POINTS.part1);
+    const p2Raw = calculatePartRawPoints(roundGuesses.part2, actualPrice, PART_MAX_POINTS.part2);
+    const p3Raw = calculatePartRawPoints(roundGuesses.part3, actualPrice, PART_MAX_POINTS.part3);
 
     const part1Points = Math.round(p1Raw);
     const part2Points = Math.round(p2Raw);
