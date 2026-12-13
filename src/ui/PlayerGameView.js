@@ -312,11 +312,14 @@ export class PlayerGameView
                 this.els.priceInput.value = digitsOnly;
             }
             this.els.inputError.classList.add('is-hidden');
+            // Sync draft to host so unsubmitted text saves on timeout ONLY if no guess was submitted yet
+            this.roomManager.setDraftGuess(digitsOnly);
         });
 
         this.els.keepBtn.addEventListener('click', () =>
         {
             this.els.inputError.classList.add('is-hidden');
+            this.els.priceInput.value = '';
             this.roomManager.keepGuess();
         });
 
@@ -332,6 +335,7 @@ export class PlayerGameView
                 return;
             }
             this.els.inputError.classList.add('is-hidden');
+            this.els.priceInput.value = '';
             this.roomManager.submitGuess(Number.parseInt(raw, 10));
         });
     }
@@ -396,8 +400,16 @@ export class PlayerGameView
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.guessingBody.classList.add('is-hidden');
 
-            const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
-            this.els.countdownLabel.textContent = `Next: ${nextLabel}`;
+            let nextLabel = 'Image';
+            if (state.nextPhase === 'part1')
+            {
+                nextLabel = `Round ${state.currentRound}/${state.totalRounds}`;
+            }
+            else if (state.nextPhase === 'part3')
+            {
+                nextLabel = 'Description';
+            }
+            this.els.countdownLabel.textContent = nextLabel;
             this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
             return;
         }

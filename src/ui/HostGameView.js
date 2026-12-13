@@ -42,6 +42,7 @@ export class HostGameView
     hide ()
     {
         this.root.classList.add('is-hidden');
+        this.els.closeConfirmModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
         this._stopSmoothTimer();
     }
@@ -171,35 +172,31 @@ export class HostGameView
                     </aside>
                 </div>
 
-                <!-- ROUND RESULTS (Large Graph + Scoreboard) -->
-                <div class="tori-results-layout is-hidden" data-el="resultsStage">
-                    <section class="tori-panel tori-reveal-banner">
-                        <div class="tori-reveal-left">
-                            <img class="tori-reveal-thumb" alt="Listing thumbnail" data-el="resultThumb" />
-                            <div>
-                                <div class="tori-reveal-kicker" data-el="resultRoundLabel">1/3</div>
-                                <h1 class="tori-reveal-headline" data-el="resultHeadline">Listing Headline</h1>
+                <!-- ROUND RESULTS (Single-screen: Price + Graph left, Narrow Ranking right) -->
+                <div class="tori-results-screen is-hidden" data-el="resultsStage">
+                    <section class="tori-panel tori-results-left">
+                        <div class="tori-results-top-row">
+                            <div class="tori-reveal-left">
+                                <img class="tori-reveal-thumb" alt="Listing thumbnail" data-el="resultThumb" />
+                                <div class="tori-reveal-text">
+                                    <div class="tori-reveal-kicker" data-el="resultRoundLabel">1/3</div>
+                                    <h1 class="tori-reveal-headline" data-el="resultHeadline">Listing Headline</h1>
+                                </div>
+                            </div>
+                            <div class="tori-reveal-price-box">
+                                <span class="tori-reveal-price-label">Price</span>
+                                <span class="tori-reveal-price" data-el="resultActualPrice">0 €</span>
                             </div>
                         </div>
-                        <div class="tori-reveal-price-box">
-                            <span class="tori-reveal-price-label">Price</span>
-                            <span class="tori-reveal-price" data-el="resultActualPrice">0 €</span>
-                        </div>
+                        <div class="tori-results-graph-area" data-el="roundChartContainer"></div>
                     </section>
 
-                    <section class="tori-panel tori-graph-panel">
-                        <div data-el="roundChartContainer"></div>
-                    </section>
-
-                    <section class="tori-panel tori-scoreboard-panel">
-                        <div class="tori-score-table-wrap" data-el="roundScoreboard"></div>
-                    </section>
-
-                    <div class="tori-results-footer">
-                        <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="nextRoundBtn">
+                    <aside class="tori-panel tori-results-right">
+                        <div class="tori-score-table-wrap tori-results-rank-scroll" data-el="roundScoreboard"></div>
+                        <button type="button" class="tori-btn tori-btn--primary tori-btn--launch tori-results-next-btn" data-el="nextRoundBtn">
                             Next Round →
                         </button>
-                    </div>
+                    </aside>
                 </div>
 
                 <!-- FINAL GAME OVER STANDINGS -->
@@ -209,6 +206,7 @@ export class HostGameView
                             <h1>Final Scoreboard</h1>
                         </div>
                         <div class="tori-podium" data-el="finalPodium"></div>
+                        <div class="tori-highlights-grid is-hidden" data-el="finalHighlights"></div>
                         <div class="tori-score-table-wrap" data-el="finalScoreboard"></div>
                         <div class="tori-gameover-actions">
                             <button type="button" class="tori-btn tori-btn--primary" data-el="playAgainBtn">
@@ -221,6 +219,22 @@ export class HostGameView
                     </section>
                 </div>
             </main>
+
+            <!-- Close Room Confirmation Modal -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-close-title" data-el="closeConfirmModal">
+                <div class="tori-confirm-dialog">
+                    <h2 id="toripeli-close-title">Close this game?</h2>
+                    <p>This will end the room for all connected players.</p>
+                    <div class="tori-confirm-actions">
+                        <button type="button" class="tori-btn tori-btn--ghost" data-el="cancelCloseBtn">
+                            Cancel
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--primary" data-el="confirmCloseBtn">
+                            Close Game
+                        </button>
+                    </div>
+                </div>
+            </div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -270,9 +284,14 @@ export class HostGameView
 
             gameOverStage: q('[data-el="gameOverStage"]'),
             finalPodium: q('[data-el="finalPodium"]'),
+            finalHighlights: q('[data-el="finalHighlights"]'),
             finalScoreboard: q('[data-el="finalScoreboard"]'),
             playAgainBtn: q('[data-el="playAgainBtn"]'),
-            backToWaitingBtn: q('[data-el="backToWaitingBtn"]')
+            backToWaitingBtn: q('[data-el="backToWaitingBtn"]'),
+
+            closeConfirmModal: q('[data-el="closeConfirmModal"]'),
+            cancelCloseBtn: q('[data-el="cancelCloseBtn"]'),
+            confirmCloseBtn: q('[data-el="confirmCloseBtn"]')
         };
     }
 
@@ -285,6 +304,25 @@ export class HostGameView
         this.els.backToWaitingBtn.addEventListener('click', () => this.roomManager.returnToLobby());
         this.els.closeRoomBtn.addEventListener('click', () =>
         {
+            this.els.closeConfirmModal.classList.remove('is-hidden');
+        });
+
+        this.els.cancelCloseBtn.addEventListener('click', () =>
+        {
+            this.els.closeConfirmModal.classList.add('is-hidden');
+        });
+
+        this.els.closeConfirmModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.closeConfirmModal)
+            {
+                this.els.closeConfirmModal.classList.add('is-hidden');
+            }
+        });
+
+        this.els.confirmCloseBtn.addEventListener('click', () =>
+        {
+            this.els.closeConfirmModal.classList.add('is-hidden');
             this.roomManager.leaveRoom(true);
             this.onCloseRoom();
         });
@@ -350,8 +388,16 @@ export class HostGameView
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.activeListingWrap.classList.add('is-hidden');
 
-            const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
-            this.els.countdownLabel.textContent = `Next: ${nextLabel}`;
+            let nextLabel = 'Image';
+            if (state.nextPhase === 'part1')
+            {
+                nextLabel = `Round ${state.currentRound}/${state.totalRounds}`;
+            }
+            else if (state.nextPhase === 'part3')
+            {
+                nextLabel = 'Description';
+            }
+            this.els.countdownLabel.textContent = nextLabel;
             this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
         }
         else
@@ -471,12 +517,12 @@ export class HostGameView
         }
 
         this.els.roundScoreboard.innerHTML = `
-            <table class="tori-score-table tori-score-table--lg">
+            <table class="tori-score-table tori-score-table--compact">
                 <thead>
                     <tr>
                         <th>#</th>
                         <th>Player</th>
-                        <th>Round</th>
+                        <th>+</th>
                         <th>Total</th>
                     </tr>
                 </thead>
@@ -486,7 +532,7 @@ export class HostGameView
                             <td class="tori-td-rank">${i + 1}</td>
                             <td class="tori-td-name">${escapeHtml(r.name)}</td>
                             <td class="tori-td-delta">+${r.pointsEarned}</td>
-                            <td class="tori-td-total">${r.totalPoints} pts</td>
+                            <td class="tori-td-total">${r.totalPoints}</td>
                         </tr>
                     `).join('')}
                 </tbody>
@@ -509,6 +555,52 @@ export class HostGameView
                 </div>
             `).join('')
             : '<p class="tori-empty-players">No players</p>';
+
+        const highlights = state.highlights || {};
+        const best = highlights.bestAnswer;
+        const worst = highlights.worstAnswer;
+
+        if (best || worst)
+        {
+            this.els.finalHighlights.classList.remove('is-hidden');
+            const cards = [];
+            if (best)
+            {
+                cards.push(`
+                    <div class="tori-highlight-card tori-highlight-card--best">
+                        <span class="tori-highlight-tag">🎯 Best Final Answer</span>
+                        <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
+                        <div class="tori-highlight-stat">
+                            <strong>${best.guess} €</strong> vs ${best.actualPrice} € <span>(${best.percentOff}% off)</span>
+                        </div>
+                        <div class="tori-highlight-item">Round ${best.roundNumber}: ${escapeHtml(best.headline)}</div>
+                    </div>
+                `);
+            }
+            if (worst)
+            {
+                cards.push(`
+                    <div class="tori-highlight-card tori-highlight-card--worst">
+                        <span class="tori-highlight-tag">💀 Worst Final Answer</span>
+                        <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
+                        <div class="tori-highlight-stat">
+                            <strong>${worst.guess} €</strong> vs ${worst.actualPrice} € <span>(${worst.percentOff}% off)</span>
+                        </div>
+                        <div class="tori-highlight-item">Round ${worst.roundNumber}: ${escapeHtml(worst.headline)}</div>
+                    </div>
+                `);
+            }
+            this.els.finalHighlights.innerHTML = cards.join('');
+        }
+        else
+        {
+            this.els.finalHighlights.classList.add('is-hidden');
+            this.els.finalHighlights.innerHTML = '';
+        }
+
+        const avail = state.availableListingCount ?? 0;
+        this.els.playAgainBtn.disabled = avail === 0;
+        this.els.playAgainBtn.textContent = avail === 0 ? 'No Unused Listings Left' : 'Play Again';
 
         this.els.finalScoreboard.innerHTML = players.length > 0
             ? `

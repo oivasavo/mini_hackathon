@@ -1,5 +1,6 @@
 import './lobby.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
+import { ALL_CATEGORIES } from '../data/listings';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 
@@ -39,6 +40,7 @@ export class LobbyUI
     showHome (noticeMessage = '')
     {
         this.els.root.classList.remove('is-hidden');
+        this.els.closeConfirmModal.classList.add('is-hidden');
         this._showView('home');
         if (noticeMessage)
         {
@@ -209,6 +211,28 @@ export class LobbyUI
                                 </div>
                             </div>
 
+                            <!-- Host-only Category Toggles -->
+                            <div class="tori-categories-box is-hidden" style="margin-top: 10px;" data-el="hostCategoriesBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="catCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">Categories (<span data-el="catCountText">${ALL_CATEGORIES.length}/${ALL_CATEGORIES.length}</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="catChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="catPanel">
+                                    <div class="tori-cat-grid" data-el="catButtons">
+                                        ${ALL_CATEGORIES.map((cat) => `
+                                            <button type="button" class="tori-cat-chip is-active" data-category="${cat}">
+                                                <span class="tori-cat-check">✓</span>
+                                                <span>${cat}</span>
+                                            </button>
+                                        `).join('')}
+                                    </div>
+                                    <div class="tori-cat-footer">
+                                        <span class="tori-cat-avail" data-el="catAvailText"></span>
+                                        <button type="button" class="tori-cat-all-btn" data-el="catAllBtn">Select all</button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Guest read-only rounds summary -->
                             <div class="tori-guest-meta is-hidden" style="margin-top: 14px;" data-el="guestRoundsInfo">
                                 <strong data-el="guestRoundsValue">5 rounds</strong>
@@ -248,6 +272,22 @@ export class LobbyUI
                     </div>
                 </section>
             </main>
+
+            <!-- Host Close Room Confirmation Modal -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-lobby-close-title" data-el="closeConfirmModal">
+                <div class="tori-confirm-dialog">
+                    <h2 id="toripeli-lobby-close-title">Close this room?</h2>
+                    <p>This will disconnect all joined players.</p>
+                    <div class="tori-confirm-actions">
+                        <button type="button" class="tori-btn tori-btn--ghost" data-el="cancelCloseBtn">
+                            Cancel
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--primary" data-el="confirmCloseBtn">
+                            Close Room
+                        </button>
+                    </div>
+                </div>
+            </div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -285,6 +325,14 @@ export class LobbyUI
 
             hostRoundsBox: q('[data-el="hostRoundsBox"]'),
             roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
+            hostCategoriesBox: q('[data-el="hostCategoriesBox"]'),
+            catCollapseBtn: q('[data-el="catCollapseBtn"]'),
+            catCountText: q('[data-el="catCountText"]'),
+            catChevron: q('[data-el="catChevron"]'),
+            catPanel: q('[data-el="catPanel"]'),
+            catButtons: Array.from(this.root.querySelectorAll('[data-category]')),
+            catAvailText: q('[data-el="catAvailText"]'),
+            catAllBtn: q('[data-el="catAllBtn"]'),
             guestRoundsInfo: q('[data-el="guestRoundsInfo"]'),
             guestRoundsValue: q('[data-el="guestRoundsValue"]'),
 
@@ -295,7 +343,11 @@ export class LobbyUI
             hostControls: q('[data-el="hostControls"]'),
             launchGameBtn: q('[data-el="launchGameBtn"]'),
             guestWaitingBanner: q('[data-el="guestWaitingBanner"]'),
-            leaveRoomBtn: q('[data-el="leaveRoomBtn"]')
+            leaveRoomBtn: q('[data-el="leaveRoomBtn"]'),
+
+            closeConfirmModal: q('[data-el="closeConfirmModal"]'),
+            cancelCloseBtn: q('[data-el="cancelCloseBtn"]'),
+            confirmCloseBtn: q('[data-el="confirmCloseBtn"]')
         };
     }
 
@@ -354,6 +406,28 @@ export class LobbyUI
             });
         }
 
+        this.els.catCollapseBtn.addEventListener('click', () =>
+        {
+            const isOpen = !this.els.catPanel.classList.contains('is-hidden');
+            this.els.catPanel.classList.toggle('is-hidden', isOpen);
+            this.els.catCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.catChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        for (const btn of this.els.catButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const category = btn.getAttribute('data-category');
+                this.roomManager.toggleCategory(category);
+            });
+        }
+
+        this.els.catAllBtn.addEventListener('click', () =>
+        {
+            this.roomManager.setAllCategories(true);
+        });
+
         this.els.copyCodeBtn.addEventListener('click', () => this._handleCopyCode());
 
         this.els.launchGameBtn.addEventListener('click', () =>
@@ -363,6 +437,32 @@ export class LobbyUI
 
         this.els.leaveRoomBtn.addEventListener('click', () =>
         {
+            if (this.roomManager.role === 'host')
+            {
+                this.els.closeConfirmModal.classList.remove('is-hidden');
+                return;
+            }
+            this.roomManager.leaveRoom(true);
+            this._clearAlert();
+            this._showView('home');
+        });
+
+        this.els.cancelCloseBtn.addEventListener('click', () =>
+        {
+            this.els.closeConfirmModal.classList.add('is-hidden');
+        });
+
+        this.els.closeConfirmModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.closeConfirmModal)
+            {
+                this.els.closeConfirmModal.classList.add('is-hidden');
+            }
+        });
+
+        this.els.confirmCloseBtn.addEventListener('click', () =>
+        {
+            this.els.closeConfirmModal.classList.add('is-hidden');
             this.roomManager.leaveRoom(true);
             this._clearAlert();
             this._showView('home');
@@ -525,18 +625,38 @@ export class LobbyUI
             ? `Host • Room ${state.code}`
             : `Room ${state.code}`;
 
-        // Round selector (host only) vs read-only round info (players)
+        // Round selector & categories (host only) vs read-only round info (players)
         this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
         this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds`;
 
         if (isHost)
         {
+            const selectedRounds = state.selectedRoundCount || state.totalRounds;
             for (const btn of this.els.roundsButtons)
             {
                 const n = Number(btn.getAttribute('data-round-count'));
-                btn.classList.toggle('is-active', n === state.totalRounds);
+                btn.classList.toggle('is-active', n === selectedRounds);
             }
+
+            const selectedCats = new Set(state.selectedCategories || ALL_CATEGORIES);
+            this.els.catCountText.textContent = `${selectedCats.size}/${ALL_CATEGORIES.length}`;
+            for (const btn of this.els.catButtons)
+            {
+                const cat = btn.getAttribute('data-category');
+                const active = selectedCats.has(cat);
+                btn.classList.toggle('is-active', active);
+                const check = btn.querySelector('.tori-cat-check');
+                if (check)
+                {
+                    check.textContent = active ? '✓' : '';
+                }
+            }
+
+            const avail = state.availableListingCount ?? 0;
+            this.els.catAvailText.textContent = `${avail} unused ${avail === 1 ? 'listing' : 'listings'}`;
+            this.els.launchGameBtn.disabled = avail === 0;
         }
 
         // Player list (Host is NEVER included)

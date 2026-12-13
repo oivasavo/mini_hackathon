@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff5f5"/>
+      <stop offset="100%" stop-color="#ffe1e3"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect x="24" y="24" width="752" height="452" rx="24" fill="#ffffff" stroke="#f2c2c6" stroke-width="4"/>
+  <rect x="52" y="52" width="290" height="38" rx="19" fill="#e6323b"/>
+  <text x="197" y="76" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#ffffff">Liiketoiminta ja palvelut</text>
+  <text x="748" y="77" text-anchor="end" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#9c6b70">TEMPLATE PHOTO #11</text>
+  <path d="M210 230 H590 M260 230 V370 M540 230 V370 M225 370 H295 M505 370 H575 M330 230 V200 H470 V230" fill="none" stroke="#e6323b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="400" y="438" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="800" fill="#1f2429">Sit-Stand Office Desk</text>
+</svg>

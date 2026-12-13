@@ -1,3 +1,17 @@
+export const ALL_CATEGORIES = [
+    'Antiikki ja taide',
+    'Auto-, vene- ja moottoripyörätarvikkeet',
+    'Elektroniikka ja kodinkoneet',
+    'Eläimet ja eläintarvikkeet',
+    'Huonekalut ja sisustus',
+    'Lapset ja vanhemmat',
+    'Liiketoiminta ja palvelut',
+    'Piha ja remontointi',
+    'Urheilu ja ulkoilu',
+    'Vaatteet, kosmetiikka ja asusteet',
+    'Viihde ja harrastukset'
+];
+
 /**
  * Template Tori.fi listings for ToriPeli.
  * Replace headlines, images (stored in public/assets/listings/), descriptions,
@@ -6,7 +20,7 @@
 export const LISTING_TEMPLATES = [
     {
         id: 'template-01',
-        category: 'Koti ja sisustus',
+        category: 'Huonekalut ja sisustus',
         location: 'Helsinki',
         headline: '[Template 1] Vintage birch dining table + 4 chairs',
         image: 'assets/listings/template-01.svg',
@@ -15,7 +29,7 @@ export const LISTING_TEMPLATES = [
     },
     {
         id: 'template-02',
-        category: 'Elektroniikka',
+        category: 'Elektroniikka ja kodinkoneet',
         location: 'Espoo',
         headline: '[Template 2] Used DSLR camera kit with two lenses',
         image: 'assets/listings/template-02.svg',
@@ -51,7 +65,7 @@ export const LISTING_TEMPLATES = [
     },
     {
         id: 'template-06',
-        category: 'Vaatteet ja asusteet',
+        category: 'Vaatteet, kosmetiikka ja asusteet',
         location: 'Oulu',
         headline: '[Template 6] Winter down parka jacket (size M)',
         image: 'assets/listings/template-06.svg',
@@ -78,27 +92,44 @@ export const LISTING_TEMPLATES = [
     },
     {
         id: 'template-09',
-        category: 'Elektroniikka',
+        category: 'Auto-, vene- ja moottoripyörätarvikkeet',
         location: 'Kuopio',
-        headline: '[Template 9] 27-inch QHD monitor with adjustable stand',
+        headline: '[Template 9] Roof cargo box 420L with mounting clamps',
         image: 'assets/listings/template-09.svg',
-        description: '[Template Description 9] IPS 1440p monitor with height/tilt stand, DisplayPort and HDMI cables included. Zero dead pixels, used mainly for remote office work.',
-        price: 175
+        description: '[Template Description 9] Aerodynamic black roof box with dual-side opening, central lock, and two keys. Fits standard roof bars, lightly used for ski trips.',
+        price: 260
     },
     {
         id: 'template-10',
-        category: 'Koti ja sisustus',
+        category: 'Eläimet ja eläintarvikkeet',
         location: 'Rovaniemi',
-        headline: '[Template 10] Espresso coffee machine + milk frother',
+        headline: '[Template 10] Heavy-duty dog travel crate (size L)',
         image: 'assets/listings/template-10.svg',
-        description: '[Template Description 10] Compact stainless steel pump espresso maker with portafilter, tamper, and steaming wand. Descaled regularly and works like new.',
-        price: 150
+        description: '[Template Description 10] Aluminum car transport crate for medium to large dogs with washable mat and secure latch. Clean and rattle-free.',
+        price: 145
+    },
+    {
+        id: 'template-11',
+        category: 'Liiketoiminta ja palvelut',
+        location: 'Helsinki',
+        headline: '[Template 11] Electric sit-stand office desk (160x80 cm)',
+        image: 'assets/listings/template-11.svg',
+        description: '[Template Description 11] Dual-motor height-adjustable office desk with white laminate top and cable tray. Quiet motors, memory presets, excellent condition.',
+        price: 220
     }
 ];
 
-export function pickRoundListings (roundCount)
+/**
+ * Randomly picks up to `roundCount` unique listings from `selectedCategories`,
+ * excluding any listing IDs already used in this room (`usedListingIds`).
+ */
+export function pickRoundListings (roundCount, selectedCategories = ALL_CATEGORIES, usedListingIds = new Set())
 {
-    const pool = LISTING_TEMPLATES.map((item) => ({ ...item }));
+    const allowedSet = new Set(selectedCategories);
+    const pool = LISTING_TEMPLATES
+        .filter((item) => allowedSet.has(item.category) && !usedListingIds.has(item.id))
+        .map((item) => ({ ...item }));
+
     // Fisher-Yates shuffle
     for (let i = pool.length - 1; i > 0; i -= 1)
     {
@@ -106,10 +137,5 @@ export function pickRoundListings (roundCount)
         [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
-    const result = [];
-    for (let i = 0; i < roundCount; i += 1)
-    {
-        result.push({ ...pool[i % pool.length] });
-    }
-    return result;
+    return pool.slice(0, Math.min(roundCount, pool.length));
 }
