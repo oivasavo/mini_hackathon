@@ -8,7 +8,7 @@ const config = {
     width: 1024,
     height: 768,
     parent: 'game-container',
-    backgroundColor: '#028af8',
+    backgroundColor: '#e6323b',
     scale: {
         mode: Scale.FIT,
         autoCenter: Scale.CENTER_BOTH
@@ -18,8 +18,20 @@ const config = {
     ]
 };
 
-const StartGame = (parent) => {
-    return new Game({ ...config, parent });
-}
+const StartGame = (parent, context = {}) =>
+{
+    return new Game({
+        ...config,
+        parent,
+        callbacks: {
+            preBoot: (game) =>
+            {
+                game.registry.set('roomState', context.roomState || null);
+                game.registry.set('roomManager', context.roomManager || null);
+                game.registry.set('onBackToLobby', context.onBackToLobby || null);
+            }
+        }
+    });
+};
 
 export default StartGame;
