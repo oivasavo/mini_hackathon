@@ -1,9 +1,9 @@
 /**
  * Pre-scraped Tori.fi listings library for ToriPeli.
  *
- * Drop-in replacement for src/data/listings.js — keeps the same listing schema
- * and pickRoundListings(roundCount) interface so switching libraries is a
- * single import change in src/game/GameEngine.js.
+ * Drop-in replacement for src/data/listings.js — keeps the same listing schema,
+ * exports (ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings), and category +
+ * used-ID filtering so switching libraries is an import change only.
  *
  * Regenerate the dataset + local images with:
  *   npm run scrape
@@ -11,40 +11,49 @@
 import rawListings from './tori-listings.json' with { type: 'json' };
 
 export const TORI_LISTINGS = rawListings;
+export const LISTING_TEMPLATES = TORI_LISTINGS;
 
 export const TORI_CATEGORIES = Object.freeze(
     [...new Set(TORI_LISTINGS.map((item) => item.category))].sort((a, b) => a.localeCompare(b, 'fi'))
 );
+export const ALL_CATEGORIES = [...TORI_CATEGORIES];
 
 /**
- * Picks `roundCount` randomized listings for a game session.
+ * Randomly picks up to `roundCount` unique listings from `selectedCategories`,
+ * excluding any listing IDs already used in this room (`usedListingIds`).
  *
  * @param {number} roundCount - Number of rounds to pick listings for.
- * @param {object} [options] - Optional filtering criteria for future use.
- * @param {string} [options.category] - Single category name to filter by.
- * @param {string[]} [options.categories] - Multiple category names to filter by.
- * @returns {Array<object>} Shuffled listing objects matching listings.js schema.
+ * @param {string[]|object} [selectedCategories=ALL_CATEGORIES] - Allowed categories array (or legacy { category, categories } options).
+ * @param {Set<string>} [usedListingIds=new Set()] - Listing IDs already used in this room.
+ * @returns {Array<object>} Shuffled unique listing objects matching listings.js schema.
  */
-export function pickRoundListings (roundCount, options = {})
+export function pickRoundListings (roundCount, selectedCategories = ALL_CATEGORIES, usedListingIds = new Set())
 {
-    let source = TORI_LISTINGS;
+    let allowedCategories = ALL_CATEGORIES;
 
-    if (options.category)
+    if (Array.isArray(selectedCategories))
     {
-        source = source.filter((item) => item.category === options.category);
+        allowedCategories = selectedCategories;
     }
-    else if (Array.isArray(options.categories) && options.categories.length > 0)
+    else if (selectedCategories && typeof selectedCategories === 'object')
     {
-        const allowed = new Set(options.categories);
-        source = source.filter((item) => allowed.has(item.category));
+        if (selectedCategories.category)
+        {
+            allowedCategories = [selectedCategories.category];
+        }
+        else if (Array.isArray(selectedCategories.categories) && selectedCategories.categories.length > 0)
+        {
+            allowedCategories = selectedCategories.categories;
+        }
     }
 
-    if (source.length === 0)
-    {
-        return [];
-    }
+    const allowedSet = new Set(allowedCategories);
+    const usedSet = usedListingIds instanceof Set ? usedListingIds : new Set(usedListingIds || []);
 
-    const pool = source.map((item) => ({ ...item }));
+    const pool = TORI_LISTINGS
+        .filter((item) => allowedSet.has(item.category) && !usedSet.has(item.id))
+        .map((item) => ({ ...item }));
+
     // Fisher-Yates shuffle
     for (let i = pool.length - 1; i > 0; i -= 1)
     {
@@ -52,10 +61,5 @@ export function pickRoundListings (roundCount, options = {})
         [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
-    const result = [];
-    for (let i = 0; i < roundCount; i += 1)
-    {
-        result.push({ ...pool[i % pool.length] });
-    }
-    return result;
+    return pool.slice(0, Math.min(roundCount, pool.length));
 }
