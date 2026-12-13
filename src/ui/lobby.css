@@ -34,6 +34,8 @@
 
 /* Top Tori-style Header Bar */
 .tori-header {
+    position: relative;
+    z-index: 3;
     width: 100%;
     background: var(--tori-white);
     border-bottom: 3px solid var(--tori-red-dark);
@@ -105,6 +107,8 @@
 
 /* Main Centered Stage */
 .tori-main {
+    position: relative;
+    z-index: 2;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -113,6 +117,63 @@
     justify-content: center;
     padding: 14px 16px;
     box-sizing: border-box;
+}
+
+/* Host Waiting Room Listing Photo Streams (Left going UP, Right going DOWN) */
+.tori-lobby-streams {
+    --stream-w: clamp(148px, 19vw, 270px);
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.tori-stream-col {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: var(--stream-w);
+}
+
+.tori-stream-col--left {
+    left: max(14px, calc((50vw - 250px - var(--stream-w)) / 2));
+}
+
+.tori-stream-col--right {
+    right: max(14px, calc((50vw - 250px - var(--stream-w)) / 2));
+}
+
+.tori-stream-card {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    box-sizing: border-box;
+    padding: 6px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 12px 28px rgba(100, 10, 16, 0.28);
+    will-change: transform;
+    overflow: hidden;
+}
+
+.tori-stream-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 9px;
+    background: #fff1f2;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+@media (max-width: 640px) {
+    .tori-lobby-streams {
+        display: none;
+    }
 }
 
 .tori-card {
