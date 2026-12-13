@@ -149,6 +149,97 @@
     box-shadow: 0 4px 12px rgba(230, 50, 59, 0.28);
 }
 
+/* Host Category Toggles */
+.tori-categories-box {
+    border: 1.5px solid var(--tori-border);
+    border-radius: 14px;
+    background: #fffbfb;
+    overflow: hidden;
+}
+
+.tori-cat-toggle-head {
+    width: 100%;
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.tori-cat-chevron {
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--tori-red);
+}
+
+.tori-cat-panel {
+    padding: 0 12px 12px;
+    border-top: 1px solid #f0dfe1;
+}
+
+.tori-cat-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.tori-cat-chip {
+    appearance: none;
+    border: 1.5px solid #dfd0d2;
+    background: #ffffff;
+    color: var(--tori-muted);
+    border-radius: 999px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.12s ease;
+}
+
+.tori-cat-chip.is-active {
+    background: var(--tori-red);
+    border-color: var(--tori-red);
+    color: #ffffff;
+}
+
+.tori-cat-check {
+    font-size: 11px;
+    font-weight: 900;
+}
+
+.tori-cat-footer {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--tori-muted);
+}
+
+.tori-cat-all-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--tori-red);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.tori-cat-all-btn:hover {
+    text-decoration: underline;
+}
+
 .tori-guest-meta {
     text-align: center;
     font-size: 14px;
@@ -595,34 +686,48 @@
     color: #6b7280;
 }
 
-/* Host Round Results: Reveal Banner + Graph + Scoreboard */
-.tori-results-layout {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
+/* Host Round Results: Single-Screen Layout (Price+Graph Left, Narrow Ranking Right) */
+.tori-results-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 16px;
+    align-items: stretch;
+    min-height: calc(100dvh - 104px);
 }
 
-.tori-reveal-banner {
+.tori-results-left {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 20px;
+    min-width: 0;
+}
+
+.tori-results-top-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
-    flex-wrap: wrap;
+    gap: 14px;
+    flex-shrink: 0;
 }
 
 .tori-reveal-left {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     min-width: 0;
     flex: 1;
 }
 
+.tori-reveal-text {
+    min-width: 0;
+}
+
 .tori-reveal-thumb {
-    width: 140px;
-    height: 92px;
+    width: 96px;
+    height: 62px;
     object-fit: cover;
-    border-radius: 12px;
+    border-radius: 10px;
     border: 1.5px solid var(--tori-red-tint);
     flex-shrink: 0;
 }
@@ -632,30 +737,33 @@
 }
 
 .tori-reveal-kicker {
-    font-size: 20px;
+    font-size: 16px;
     font-weight: 900;
     color: var(--tori-red);
 }
 
 .tori-reveal-headline {
-    margin: 4px 0 0;
-    font-size: 30px;
+    margin: 2px 0 0;
+    font-size: 22px;
     font-weight: 900;
     color: var(--tori-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tori-reveal-price-box {
     background: linear-gradient(135deg, #15803d, #16a34a);
     color: #ffffff;
-    border-radius: 16px;
-    padding: 16px 30px;
+    border-radius: 14px;
+    padding: 10px 22px;
     text-align: center;
     flex-shrink: 0;
 }
 
 .tori-reveal-price-label {
     display: block;
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -663,35 +771,62 @@
 }
 
 .tori-reveal-price {
-    font-size: 46px;
+    font-size: 38px;
     font-weight: 900;
-    line-height: 1.08;
+    line-height: 1.05;
 }
 
-.tori-graph-panel {
-    padding: 24px 26px;
-}
-
-.tori-scoreboard-panel {
-    padding: 22px 26px;
-}
-
-.tori-results-footer {
+.tori-results-graph-area {
+    flex: 1;
     display: flex;
+    flex-direction: column;
     justify-content: center;
+    min-height: 0;
 }
 
-.tori-results-footer .tori-btn {
-    min-width: 320px;
-    min-height: 60px;
-    font-size: 20px;
-    background: #ffffff;
-    color: var(--tori-red-dark);
-    box-shadow: 0 10px 26px rgba(96, 10, 15, 0.25);
+.tori-results-graph-area .tori-chart-svg {
+    max-height: calc(100dvh - 300px);
+    width: 100%;
+    height: auto;
 }
 
-.tori-results-footer .tori-btn:hover {
-    background: #fff1f2;
+.tori-results-right {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px;
+    min-width: 0;
+}
+
+.tori-results-rank-scroll {
+    flex: 1;
+    overflow-y: auto;
+    max-height: calc(100dvh - 210px);
+}
+
+.tori-results-next-btn {
+    width: 100%;
+    flex-shrink: 0;
+}
+
+.tori-score-table--compact {
+    font-size: 15px;
+}
+
+.tori-score-table--compact th {
+    padding: 6px 6px;
+}
+
+.tori-score-table--compact td {
+    padding: 9px 6px;
+}
+
+.tori-score-table--compact .tori-td-name {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* SVG Guess Graph */
@@ -894,6 +1029,70 @@
     font-size: 15px;
     font-weight: 800;
     color: var(--tori-red-dark);
+}
+
+/* Best & Worst Final Answer Highlights */
+.tori-highlights-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+
+.tori-highlight-card {
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tori-highlight-card--best {
+    background: #ecfdf5;
+    border: 2px solid #86efac;
+}
+
+.tori-highlight-card--worst {
+    background: #fff1f2;
+    border: 2px solid #fda4af;
+}
+
+.tori-highlight-tag {
+    font-size: 12px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.tori-highlight-card--best .tori-highlight-tag {
+    color: #15803d;
+}
+
+.tori-highlight-card--worst .tori-highlight-tag {
+    color: #be123c;
+}
+
+.tori-highlight-player {
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--tori-ink);
+}
+
+.tori-highlight-stat {
+    font-size: 15px;
+    color: var(--tori-ink);
+}
+
+.tori-highlight-stat span {
+    color: var(--tori-muted);
+    font-weight: 700;
+}
+
+.tori-highlight-item {
+    font-size: 12px;
+    color: var(--tori-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tori-gameover-actions {
@@ -1251,10 +1450,56 @@
     white-space: nowrap;
 }
 
+/* Confirmation Modal (Host Close Game / Close Room) */
+.tori-confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(20, 12, 13, 0.58);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.tori-confirm-dialog {
+    width: 100%;
+    max-width: 380px;
+    background: var(--tori-white);
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.32);
+    text-align: center;
+    color: var(--tori-ink);
+}
+
+.tori-confirm-dialog h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 900;
+}
+
+.tori-confirm-dialog p {
+    margin: 8px 0 18px;
+    font-size: 14px;
+    color: var(--tori-muted);
+}
+
+.tori-confirm-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
 @media (max-width: 920px) {
     .tori-host-grid,
-    .tori-results-columns {
+    .tori-results-screen {
         grid-template-columns: 1fr;
+        min-height: auto;
+    }
+
+    .tori-results-graph-area .tori-chart-svg {
+        max-height: none;
     }
 }
 

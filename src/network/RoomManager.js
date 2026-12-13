@@ -205,6 +205,24 @@ export class RoomManager
         return this.engine.setTotalRounds(count);
     }
 
+    toggleCategory (category)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.toggleCategory(category);
+    }
+
+    setAllCategories (enabled)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setAllCategories(enabled);
+    }
+
     launchGame ()
     {
         if (this.role !== 'host' || !this.engine)
@@ -252,6 +270,20 @@ export class RoomManager
     }
 
     // ---- Player-only controls ----
+
+    setDraftGuess (rawValue)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'DRAFT_GUESS',
+            code: this.code,
+            playerId: this.localPlayerId,
+            price: rawValue
+        });
+    }
 
     submitGuess (price)
     {
@@ -571,6 +603,10 @@ export class RoomManager
 
                     this._broadcastHostState();
                 }
+                else if (msg.type === 'DRAFT_GUESS')
+                {
+                    this.engine.setDraftGuess(msg.playerId || boundPlayerId, msg.price);
+                }
                 else if (msg.type === 'SUBMIT_GUESS')
                 {
                     this.engine.submitGuess(msg.playerId || boundPlayerId, msg.price);
@@ -670,6 +706,10 @@ export class RoomManager
                 }
 
                 this._broadcastHostState();
+            }
+            else if (msg.type === 'DRAFT_GUESS')
+            {
+                this.engine.setDraftGuess(msg.playerId, msg.price);
             }
             else if (msg.type === 'SUBMIT_GUESS')
             {

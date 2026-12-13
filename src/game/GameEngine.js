@@ -1,4 +1,4 @@
-import { pickRoundListings } from '../data/toriListings.js';
+import { ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings } from '../data/listings.js';
 import { calculateRoundScore } from './scoring.js';
 
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
@@ -7,7 +7,8 @@ export const PHASE_DURATIONS_SEC = {
     part1: 15,
     part2: 20,
     part3: 45,
-    countdown: 3
+    roundStartCountdown: 2,
+    betweenHintsCountdown: 1
 };
 
 function createEmptyRoundGuesses ()
@@ -20,7 +21,8 @@ function createEmptyRoundGuesses ()
         part2Submitted: false,
         part3Submitted: false,
         keptPart2: false,
-        keptPart3: false
+        keptPart3: false,
+        draft: null
     };
 }
 
@@ -36,10 +38,14 @@ export class GameEngine
         this.onStateChange = onStateChange || (() => {});
 
         this.totalRounds = 5;
+        this.matchRounds = 5;
         this.currentRound = 0; // 1-based during gameplay
         this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'countdown' | 'round_results' | 'game_over'
-        this.nextPhase = null;  // 'part2' | 'part3' during 'countdown'
+        this.nextPhase = null;  // 'part1' | 'part2' | 'part3' during 'countdown'
         this.paused = false;
+
+        this.selectedCategories = [...ALL_CATEGORIES];
+        this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
         this.players = []; // Host is NEVER included in this array
@@ -62,6 +68,52 @@ export class GameEngine
         this.totalRounds = numeric;
         this._notify();
         return true;
+    }
+
+    toggleCategory (category)
+    {
+        if (this.phase !== 'waiting' || !ALL_CATEGORIES.includes(category))
+        {
+            return false;
+        }
+
+        const idx = this.selectedCategories.indexOf(category);
+        if (idx >= 0)
+        {
+            // Keep at least one category enabled
+            if (this.selectedCategories.length <= 1)
+            {
+                return false;
+            }
+            this.selectedCategories.splice(idx, 1);
+        }
+        else
+        {
+            this.selectedCategories.push(category);
+        }
+
+        this._notify();
+        return true;
+    }
+
+    setAllCategories (enabled)
+    {
+        if (this.phase !== 'waiting')
+        {
+            return false;
+        }
+        if (enabled)
+        {
+            this.selectedCategories = [...ALL_CATEGORIES];
+        }
+        this._notify();
+        return true;
+    }
+
+    getAvailableListingCount ()
+    {
+        const allowed = new Set(this.selectedCategories);
+        return LISTING_TEMPLATES.filter((item) => allowed.has(item.category) && !this.usedListingIds.has(item.id)).length;
     }
 
     addOrReclaimPlayer (playerId, rawName)
@@ -130,6 +182,7 @@ export class GameEngine
         else
         {
             this.players[idx].connected = false;
+            this._checkAllGuessedJumpToThree();
         }
 
         this._notify();
@@ -140,6 +193,17 @@ export class GameEngine
         if (this.phase !== 'waiting' && this.phase !== 'game_over')
         {
             return false;
+        }
+
+        const picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds);
+        if (picked.length === 0)
+        {
+            return false;
+        }
+
+        for (const item of picked)
+        {
+            this.usedListingIds.add(item.id);
         }
 
         this._stopTimer();
@@ -154,13 +218,14 @@ export class GameEngine
                 history: []
             }));
 
-        this.listings = pickRoundListings(this.totalRounds);
+        this.listings = picked;
+        this.matchRounds = picked.length;
         this.currentRound = 1;
         this.lastRoundSummary = null;
-        this.nextPhase = null;
         this.paused = false;
 
-        this._enterPhase('part1');
+        // 2, 1 second countdown when launching a new round
+        this._enterPhase('countdown', 'part1', PHASE_DURATIONS_SEC.roundStartCountdown);
         return true;
     }
 
@@ -219,7 +284,7 @@ export class GameEngine
             return false;
         }
 
-        if (this.currentRound >= this.totalRounds)
+        if (this.currentRound >= this.matchRounds)
         {
             this._stopTimer();
             this.phase = 'game_over';
@@ -231,14 +296,43 @@ export class GameEngine
 
         this.currentRound += 1;
         this.lastRoundSummary = null;
-        this.nextPhase = null;
         for (const player of this.players)
         {
             player.currentRound = createEmptyRoundGuesses();
         }
 
-        this._enterPhase('part1');
+        // 2, 1 second countdown when launching a new round
+        this._enterPhase('countdown', 'part1', PHASE_DURATIONS_SEC.roundStartCountdown);
         return true;
+    }
+
+    /**
+     * Stores an unsubmitted draft price typed by the player.
+     * Used ONLY if the player has not submitted a guess in the current part when time runs out.
+     */
+    setDraftGuess (playerId, rawValue)
+    {
+        if (!this._isGuessingPhase() || this.paused)
+        {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player)
+        {
+            return false;
+        }
+
+        const str = String(rawValue ?? '').trim();
+        if (str === '')
+        {
+            player.currentRound.draft = null;
+            return true;
+        }
+
+        const parsed = this._parseWholeEuro(str);
+        player.currentRound.draft = parsed;
+        return parsed !== null;
     }
 
     submitGuess (playerId, rawValue)
@@ -261,6 +355,7 @@ export class GameEngine
         }
 
         const cr = player.currentRound;
+        cr.draft = null;
 
         if (this.phase === 'part1')
         {
@@ -281,6 +376,7 @@ export class GameEngine
             cr.keptPart3 = prev !== null && parsed === prev;
         }
 
+        this._checkAllGuessedJumpToThree();
         this._notify();
         return true;
     }
@@ -299,6 +395,7 @@ export class GameEngine
         }
 
         const cr = player.currentRound;
+        cr.draft = null;
 
         if (this.phase === 'part2')
         {
@@ -309,6 +406,7 @@ export class GameEngine
             cr.part2 = cr.part1;
             cr.part2Submitted = true;
             cr.keptPart2 = true;
+            this._checkAllGuessedJumpToThree();
             this._notify();
             return true;
         }
@@ -323,6 +421,7 @@ export class GameEngine
             cr.part3 = prev;
             cr.part3Submitted = true;
             cr.keptPart3 = true;
+            this._checkAllGuessedJumpToThree();
             this._notify();
             return true;
         }
@@ -360,14 +459,51 @@ export class GameEngine
         return this._isGuessingPhase() || this.phase === 'countdown';
     }
 
-    _enterPhase (phaseName, nextPhase = null)
+    _checkAllGuessedJumpToThree ()
+    {
+        if (!this._isGuessingPhase() || this.paused)
+        {
+            return;
+        }
+
+        const connected = this.players.filter((p) => p.connected);
+        if (connected.length === 0)
+        {
+            return;
+        }
+
+        const allGuessed = connected.every((p) => this._hasGuessedCurrentPart(p));
+        if (allGuessed && this.timeRemainingMs > 3000)
+        {
+            this.timeRemainingMs = 3000;
+            this._lastBroadcastSec = 3;
+            this._lastTickAt = Date.now();
+        }
+    }
+
+    _clearAllDrafts ()
+    {
+        for (const player of this.players)
+        {
+            player.currentRound.draft = null;
+        }
+    }
+
+    _enterPhase (phaseName, nextPhase = null, customDurationSec = null)
     {
         this._stopTimer();
         this.phase = phaseName;
         this.nextPhase = nextPhase;
         this.paused = false;
 
-        const durationSec = PHASE_DURATIONS_SEC[phaseName] || 0;
+        if (this._isGuessingPhase())
+        {
+            this._clearAllDrafts();
+        }
+
+        const durationSec = customDurationSec !== null
+            ? customDurationSec
+            : (PHASE_DURATIONS_SEC[phaseName] || 0);
         this.phaseDurationMs = durationSec * 1000;
         this.timeRemainingMs = this.phaseDurationMs;
         this._lastTickAt = Date.now();
@@ -412,8 +548,18 @@ export class GameEngine
     {
         if (this.phase === 'part1')
         {
-            // 3, 2, 1 countdown before revealing Image (part2)
-            this._enterPhase('countdown', 'part2');
+            for (const player of this.players)
+            {
+                const cr = player.currentRound;
+                if (!cr.part1Submitted && cr.draft !== null)
+                {
+                    cr.part1 = cr.draft;
+                    cr.part1Submitted = true;
+                }
+                cr.draft = null;
+            }
+            // 1 second countdown between guesses
+            this._enterPhase('countdown', 'part2', PHASE_DURATIONS_SEC.betweenHintsCountdown);
             return;
         }
 
@@ -422,20 +568,30 @@ export class GameEngine
             for (const player of this.players)
             {
                 const cr = player.currentRound;
-                if (cr.part1 !== null && !cr.part2Submitted)
+                if (!cr.part2Submitted)
                 {
-                    cr.part2 = cr.part1;
-                    cr.keptPart2 = true;
+                    if (cr.draft !== null)
+                    {
+                        cr.part2 = cr.draft;
+                        cr.part2Submitted = true;
+                        cr.keptPart2 = cr.part1 !== null && cr.draft === cr.part1;
+                    }
+                    else if (cr.part1 !== null)
+                    {
+                        cr.part2 = cr.part1;
+                        cr.keptPart2 = true;
+                    }
                 }
+                cr.draft = null;
             }
-            // 3, 2, 1 countdown before revealing Description (part3)
-            this._enterPhase('countdown', 'part3');
+            // 1 second countdown between guesses
+            this._enterPhase('countdown', 'part3', PHASE_DURATIONS_SEC.betweenHintsCountdown);
             return;
         }
 
         if (this.phase === 'countdown')
         {
-            const target = this.nextPhase || 'part2';
+            const target = this.nextPhase || 'part1';
             this._enterPhase(target, null);
             return;
         }
@@ -446,11 +602,21 @@ export class GameEngine
             {
                 const cr = player.currentRound;
                 const prev = cr.part2 ?? cr.part1;
-                if (prev !== null && !cr.part3Submitted)
+                if (!cr.part3Submitted)
                 {
-                    cr.part3 = prev;
-                    cr.keptPart3 = true;
+                    if (cr.draft !== null)
+                    {
+                        cr.part3 = cr.draft;
+                        cr.part3Submitted = true;
+                        cr.keptPart3 = prev !== null && cr.draft === prev;
+                    }
+                    else if (prev !== null)
+                    {
+                        cr.part3 = prev;
+                        cr.keptPart3 = true;
+                    }
                 }
+                cr.draft = null;
             }
             this._finishRound();
         }
@@ -510,13 +676,63 @@ export class GameEngine
 
         this.lastRoundSummary = {
             roundNumber: this.currentRound,
-            totalRounds: this.totalRounds,
+            totalRounds: this.matchRounds,
             listing: listing ? { ...listing } : null,
             actualPrice,
             results: roundRows
         };
 
         this._notify();
+    }
+
+    _computeGameHighlights ()
+    {
+        let bestAnswer = null;
+        let worstAnswer = null;
+
+        for (const player of this.players)
+        {
+            for (const entry of player.history)
+            {
+                if (entry.finalGuess === null || entry.finalGuess === undefined || entry.percentOff === null)
+                {
+                    continue;
+                }
+
+                const diff = Math.abs(entry.finalGuess - entry.actualPrice);
+                const candidate = {
+                    playerName: player.name,
+                    roundNumber: entry.roundNumber,
+                    headline: entry.headline,
+                    guess: entry.finalGuess,
+                    actualPrice: entry.actualPrice,
+                    percentOff: entry.percentOff,
+                    pointsEarned: entry.pointsEarned,
+                    diff
+                };
+
+                if (
+                    !bestAnswer ||
+                    candidate.percentOff < bestAnswer.percentOff ||
+                    (candidate.percentOff === bestAnswer.percentOff && candidate.diff < bestAnswer.diff) ||
+                    (candidate.percentOff === bestAnswer.percentOff && candidate.diff === bestAnswer.diff && candidate.pointsEarned > bestAnswer.pointsEarned)
+                )
+                {
+                    bestAnswer = candidate;
+                }
+
+                if (
+                    !worstAnswer ||
+                    candidate.percentOff > worstAnswer.percentOff ||
+                    (candidate.percentOff === worstAnswer.percentOff && candidate.diff > worstAnswer.diff)
+                )
+                {
+                    worstAnswer = candidate;
+                }
+            }
+        }
+
+        return { bestAnswer, worstAnswer };
     }
 
     _stopTimer ()
@@ -545,6 +761,12 @@ export class GameEngine
             return null;
         }
 
+        // Do not leak headline before part1 starts during the 2-1 round start countdown
+        if (this.phase === 'countdown' && this.nextPhase === 'part1')
+        {
+            return null;
+        }
+
         const visible = {
             id: listing.id,
             category: listing.category,
@@ -555,7 +777,6 @@ export class GameEngine
             price: null
         };
 
-        // Keep image visible during part2, countdown->part3, part3, round_results
         if (
             this.phase === 'part2' ||
             (this.phase === 'countdown' && this.nextPhase === 'part3') ||
@@ -616,6 +837,7 @@ export class GameEngine
         const rankedPlayers = this._getRankedPlayers();
         const connectedPlayers = rankedPlayers.filter((p) => p.connected);
         const guessedCount = connectedPlayers.filter((p) => p.hasGuessed).length;
+        const effectiveTotal = this.phase === 'waiting' ? this.totalRounds : this.matchRounds;
 
         return {
             role: 'host',
@@ -624,7 +846,10 @@ export class GameEngine
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
-            totalRounds: this.totalRounds,
+            totalRounds: effectiveTotal,
+            selectedRoundCount: this.totalRounds,
+            selectedCategories: [...this.selectedCategories],
+            availableListingCount: this.getAvailableListingCount(),
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),
             phaseDurationMs: this.phaseDurationMs,
@@ -635,7 +860,8 @@ export class GameEngine
             playerCount: rankedPlayers.length,
             connectedCount: connectedPlayers.length,
             guessedCount,
-            roundSummary: this.phase === 'round_results' ? this.lastRoundSummary : null
+            roundSummary: this.phase === 'round_results' ? this.lastRoundSummary : null,
+            highlights: this.phase === 'game_over' ? this._computeGameHighlights() : null
         };
     }
 
@@ -643,6 +869,7 @@ export class GameEngine
     {
         const player = this.players.find((p) => p.id === playerId) || null;
         const isWaiting = this.phase === 'waiting';
+        const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
 
         return {
             role: 'player',
@@ -651,7 +878,7 @@ export class GameEngine
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
-            totalRounds: this.totalRounds,
+            totalRounds: effectiveTotal,
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),
             phaseDurationMs: this.phaseDurationMs,
