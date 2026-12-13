@@ -4,6 +4,7 @@ import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
 import { ALL_CATEGORIES } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 import { soundFX } from '../audio/SoundFX';
+import { LobbyListingStreams } from './LobbyListingStreams';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 
@@ -24,6 +25,11 @@ export class LobbyUI
 
         this._renderShell();
         this._cacheElements();
+        this.listingStreams = new LobbyListingStreams(
+            this.els.streamLeft,
+            this.els.streamRight,
+            this.els.lobbyHeader
+        );
         this._bindDomEvents();
 
         try
@@ -62,11 +68,21 @@ export class LobbyUI
         this.els.root.classList.remove('is-hidden');
         this._renderWaitingRoom(state);
         this._showView('waiting');
+
+        if (state && state.role === 'host')
+        {
+            this.listingStreams.start();
+        }
+        else
+        {
+            this.listingStreams.clear();
+        }
     }
 
     hide ()
     {
         this.els.root.classList.add('is-hidden');
+        this.listingStreams.clear();
     }
 
     _renderShell ()
@@ -74,7 +90,7 @@ export class LobbyUI
         const root = document.createElement('div');
         root.className = 'tori-lobby';
         root.innerHTML = `
-            <header class="tori-header">
+            <header class="tori-header" data-el="lobbyHeader">
                 <div class="tori-header-inner">
                     <div class="tori-brand" aria-label="ToriPeli">
                         <span class="tori-brand-tori">tori</span>
@@ -91,6 +107,11 @@ export class LobbyUI
                     </div>
                 </div>
             </header>
+
+            <div class="tori-lobby-streams" aria-hidden="true">
+                <div class="tori-stream-col tori-stream-col--left" data-el="streamLeft"></div>
+                <div class="tori-stream-col tori-stream-col--right" data-el="streamRight"></div>
+            </div>
 
             <main class="tori-main">
                 <section class="tori-card" aria-label="ToriPeli Lobby">
@@ -304,6 +325,9 @@ export class LobbyUI
         const q = (selector) => this.root.querySelector(selector);
         this.els = {
             root: this.root,
+            lobbyHeader: q('[data-el="lobbyHeader"]'),
+            streamLeft: q('[data-el="streamLeft"]'),
+            streamRight: q('[data-el="streamRight"]'),
             card: q('.tori-card'),
             alert: q('[data-el="alert"]'),
             headerStatusText: q('[data-el="headerStatusText"]'),
@@ -807,6 +831,11 @@ export class LobbyUI
         this.els.viewHome.classList.toggle('is-hidden', viewName !== 'home');
         this.els.viewJoin.classList.toggle('is-hidden', viewName !== 'join');
         this.els.viewWaiting.classList.toggle('is-hidden', viewName !== 'waiting');
+
+        if (viewName !== 'waiting')
+        {
+            this.listingStreams.stopSpawning();
+        }
 
         if (viewName === 'home')
         {
