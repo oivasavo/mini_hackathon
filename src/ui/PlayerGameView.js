@@ -1,6 +1,8 @@
 import './game.css';
 import './quiplash.css';
 import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
+import { PART_MAX_POINTS, KEEP_MULTIPLIER } from '../game/scoring';
+import { soundFX } from '../audio/SoundFX';
 
 const PLAYER_PHASE_TITLES = {
     part1: 'Text',
@@ -28,6 +30,7 @@ export class PlayerGameView
         this.onLeaveRoom = options.onLeaveRoom || (() => {});
 
         this._lastPhaseKey = null;
+        this._lastSoundPhaseKey = null;
         this._noticeTimer = null;
         this._rafId = null;
         this._timerSync = null;
@@ -46,6 +49,7 @@ export class PlayerGameView
     {
         this.root.classList.add('is-hidden');
         this._lastPhaseKey = null;
+        this._lastSoundPhaseKey = null;
         this._stopSmoothTimer();
     }
 
@@ -76,6 +80,21 @@ export class PlayerGameView
         const me = state.me;
         this.els.playerName.textContent = me.name;
         this.els.playerPoints.textContent = `${me.totalPoints} pts`;
+        this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
+
+        const soundPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
+        if (this._lastSoundPhaseKey !== soundPhaseKey)
+        {
+            this._lastSoundPhaseKey = soundPhaseKey;
+            if (state.phase === 'countdown')
+            {
+                soundFX.playTransition();
+            }
+            else if (state.phase === 'round_results')
+            {
+                soundFX.playRoundResults();
+            }
+        }
 
         const isGuessing = state.phase === 'part1' || state.phase === 'part2' || state.phase === 'part3';
         const isCountdown = state.phase === 'countdown';
@@ -140,6 +159,7 @@ export class PlayerGameView
                             <strong>•</strong>
                             <strong data-el="playerPoints">0 pts</strong>
                         </span>
+                        <button type="button" class="tori-header-btn" data-el="muteBtn" aria-label="Toggle sound">🔊</button>
                         <button type="button" class="tori-header-btn" data-el="leaveBtn">Leave</button>
                     </div>
                 </div>
@@ -163,10 +183,13 @@ export class PlayerGameView
 
                         <div data-el="guessingBody">
                             <div class="tori-player-round-bar">
-                                <div class="tori-player-phase-title">
-                                    <span data-el="roundText">1/5</span> • <span data-el="phaseTitle">Text</span>
+                                <div>
+                                    <div class="tori-player-phase-title">
+                                        <span data-el="roundText">1/5</span> • <span data-el="phaseTitle">Text</span>
+                                    </div>
+                                    <div class="tori-player-max-pts" data-el="maxPointsText">Max 100 pts</div>
                                 </div>
-                                <div class="tori-timer-value tori-timer-value--sm" data-el="timerValue">15s</div>
+                                <div class="tori-timer-value tori-timer-value--sm" data-el="timerValue">20s</div>
                             </div>
 
                             <div class="tori-timer-track">
@@ -285,6 +308,7 @@ export class PlayerGameView
             gameOverChar: q('[data-el="gameOverChar"]'),
             playerName: q('[data-el="playerName"]'),
             playerPoints: q('[data-el="playerPoints"]'),
+            muteBtn: q('[data-el="muteBtn"]'),
             leaveBtn: q('[data-el="leaveBtn"]'),
             noticeBanner: q('[data-el="noticeBanner"]'),
 
@@ -297,6 +321,7 @@ export class PlayerGameView
 
             roundText: q('[data-el="roundText"]'),
             phaseTitle: q('[data-el="phaseTitle"]'),
+            maxPointsText: q('[data-el="maxPointsText"]'),
             timerValue: q('[data-el="timerValue"]'),
             timerFill: q('[data-el="timerFill"]'),
 
@@ -332,6 +357,12 @@ export class PlayerGameView
 
     _bindEvents ()
     {
+        this.els.muteBtn.addEventListener('click', () =>
+        {
+            const muted = soundFX.toggleMute();
+            this.els.muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
+
         this.els.leaveBtn.addEventListener('click', () =>
         {
             this.roomManager.leaveRoom(true);
@@ -354,6 +385,7 @@ export class PlayerGameView
         {
             this.els.inputError.classList.add('is-hidden');
             this.els.priceInput.value = '';
+            soundFX.playGuess();
             this.roomManager.keepGuess();
         });
 
@@ -370,6 +402,7 @@ export class PlayerGameView
             }
             this.els.inputError.classList.add('is-hidden');
             this.els.priceInput.value = '';
+            soundFX.playGuess();
             this.roomManager.submitGuess(Number.parseInt(raw, 10));
         });
     }
@@ -457,17 +490,21 @@ export class PlayerGameView
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.guessingBody.classList.add('is-hidden');
 
-            let nextLabel = 'Image';
             if (state.nextPhase === 'part1')
             {
-                nextLabel = `Round ${state.currentRound}/${state.totalRounds}`;
+                this.els.countdownLabel.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
+                this.els.countdownLabel.classList.remove('tori-countdown-label--hero');
+                this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
+                this.els.countdownNum.classList.remove('is-hidden');
             }
-            else if (state.nextPhase === 'part3')
+            else
             {
-                nextLabel = 'Description';
+                // Between parts of one round: NO timer number, just huge hint name
+                const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
+                this.els.countdownLabel.textContent = nextLabel;
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
+                this.els.countdownNum.classList.add('is-hidden');
             }
-            this.els.countdownLabel.textContent = nextLabel;
-            this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
             return;
         }
 
@@ -538,13 +575,18 @@ export class PlayerGameView
             }
         }
 
+        const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
+        const keepMax = baseMax * KEEP_MULTIPLIER;
+
         if (prevGuess !== null)
         {
+            this.els.maxPointsText.textContent = `Max ${baseMax} pts • Keep: ${keepMax} pts`;
             this.els.keepBox.classList.remove('is-hidden');
-            this.els.keepBtnLabel.textContent = `Keep ${prevGuess} € (1.5×)`;
+            this.els.keepBtnLabel.textContent = `Keep ${prevGuess} € (1.5× • max ${keepMax} pts)`;
         }
         else
         {
+            this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
             this.els.keepBox.classList.add('is-hidden');
         }
 

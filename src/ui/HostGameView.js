@@ -1,5 +1,7 @@
 import { renderRoundGuessGraph } from './RoundChart';
 import { renderQuiplashAvatarHtml } from '../data/characters';
+import { PART_MAX_POINTS, KEEP_MULTIPLIER } from '../game/scoring';
+import { soundFX } from '../audio/SoundFX';
 
 const PHASE_LABELS = {
     part1: { step: 1, title: 'Text' },
@@ -28,6 +30,9 @@ export class HostGameView
 
         this._lastSummaryRound = null;
         this._lastHostPlayersKey = null;
+        this._lastSoundPhaseKey = null;
+        this._lastGuessedCount = 0;
+        this._lastTickSec = null;
         this._rafId = null;
         this._timerSync = null;
 
@@ -47,6 +52,10 @@ export class HostGameView
         this.els.closeConfirmModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
         this._lastHostPlayersKey = null;
+        this._lastSoundPhaseKey = null;
+        this._lastGuessedCount = 0;
+        this._lastTickSec = null;
+        soundFX.stopVictoryMusic();
         this._stopSmoothTimer();
     }
 
@@ -72,6 +81,9 @@ export class HostGameView
         this.els.pauseBtn.classList.toggle('is-hidden', !(isGuessing || isCountdown));
         this.els.pauseBtn.textContent = state.paused ? '▶ Resume' : '⏸ Pause';
         this.els.pauseBtn.classList.toggle('is-paused', Boolean(state.paused));
+        this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
+
+        this._triggerHostSounds(state);
 
         this.els.activeStage.classList.toggle('is-hidden', !(isGuessing || isCountdown));
         this.els.resultsStage.classList.toggle('is-hidden', !isResults);
@@ -110,6 +122,7 @@ export class HostGameView
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill">Room <strong data-el="roomCode">---</strong></span>
                         <span class="tori-nav-pill" data-el="roundBadge">1/5</span>
+                        <button type="button" class="tori-header-btn" data-el="muteBtn" aria-label="Toggle sound">🔊</button>
                         <button type="button" class="tori-header-btn" data-el="pauseBtn">⏸ Pause</button>
                         <button type="button" class="tori-header-btn tori-header-btn--danger" data-el="closeRoomBtn">Close</button>
                     </div>
@@ -132,9 +145,12 @@ export class HostGameView
 
                         <div data-el="activeListingWrap">
                             <div class="tori-phase-bar">
-                                <span class="tori-phase-kicker" data-el="phaseTitle">Text</span>
+                                <div class="tori-phase-title-group">
+                                    <span class="tori-phase-kicker" data-el="phaseTitle">Text</span>
+                                    <span class="tori-max-pts-pill" data-el="maxPointsText">Max 100 pts</span>
+                                </div>
                                 <div class="tori-timer-box">
-                                    <span class="tori-timer-value" data-el="timerValue">15s</span>
+                                    <span class="tori-timer-value" data-el="timerValue">20s</span>
                                     <button type="button" class="tori-skip-btn" data-el="skipPhaseBtn">Skip →</button>
                                 </div>
                             </div>
@@ -144,9 +160,9 @@ export class HostGameView
                             </div>
 
                             <div class="tori-steps-row" data-el="phaseSteps">
-                                <span class="tori-step-pill" data-step="1">Text</span>
-                                <span class="tori-step-pill" data-step="2">Image</span>
-                                <span class="tori-step-pill" data-step="3">Description</span>
+                                <span class="tori-step-pill" data-step="1">Text • ${PART_MAX_POINTS.part1} pts</span>
+                                <span class="tori-step-pill" data-step="2">Image • ${PART_MAX_POINTS.part2} pts</span>
+                                <span class="tori-step-pill" data-step="3">Description • ${PART_MAX_POINTS.part3} pts</span>
                             </div>
 
                             <article class="tori-listing-card">
@@ -202,24 +218,27 @@ export class HostGameView
                     </aside>
                 </div>
 
-                <!-- FINAL GAME OVER STANDINGS -->
+                <!-- FINAL GAME OVER STANDINGS (Scoreboard left + Best/Worst boxes right) -->
                 <div class="tori-gameover-layout is-hidden" data-el="gameOverStage">
-                    <section class="tori-panel tori-gameover-card">
-                        <div class="tori-gameover-banner">
-                            <h1>Final Scoreboard</h1>
-                        </div>
-                        <div class="tori-podium" data-el="finalPodium"></div>
-                        <div class="tori-highlights-grid is-hidden" data-el="finalHighlights"></div>
-                        <div class="tori-score-table-wrap" data-el="finalScoreboard"></div>
-                        <div class="tori-gameover-actions">
-                            <button type="button" class="tori-btn tori-btn--primary" data-el="playAgainBtn">
-                                Play Again
-                            </button>
-                            <button type="button" class="tori-btn tori-btn--secondary" data-el="backToWaitingBtn">
-                                Waiting Area
-                            </button>
-                        </div>
-                    </section>
+                    <div class="tori-gameover-grid">
+                        <section class="tori-panel tori-gameover-card">
+                            <div class="tori-gameover-banner">
+                                <h1>Final Scoreboard</h1>
+                            </div>
+                            <div class="tori-podium" data-el="finalPodium"></div>
+                            <div class="tori-score-table-wrap" data-el="finalScoreboard"></div>
+                            <div class="tori-gameover-actions">
+                                <button type="button" class="tori-btn tori-btn--primary" data-el="playAgainBtn">
+                                    Play Again
+                                </button>
+                                <button type="button" class="tori-btn tori-btn--secondary" data-el="backToWaitingBtn">
+                                    Waiting Area
+                                </button>
+                            </div>
+                        </section>
+
+                        <aside class="tori-gameover-side is-hidden" data-el="finalHighlights"></aside>
+                    </div>
                 </div>
             </main>
 
@@ -250,6 +269,7 @@ export class HostGameView
         this.els = {
             roomCode: q('[data-el="roomCode"]'),
             roundBadge: q('[data-el="roundBadge"]'),
+            muteBtn: q('[data-el="muteBtn"]'),
             pauseBtn: q('[data-el="pauseBtn"]'),
             closeRoomBtn: q('[data-el="closeRoomBtn"]'),
 
@@ -261,6 +281,7 @@ export class HostGameView
             activeListingWrap: q('[data-el="activeListingWrap"]'),
 
             phaseTitle: q('[data-el="phaseTitle"]'),
+            maxPointsText: q('[data-el="maxPointsText"]'),
             timerValue: q('[data-el="timerValue"]'),
             timerFill: q('[data-el="timerFill"]'),
             skipPhaseBtn: q('[data-el="skipPhaseBtn"]'),
@@ -300,6 +321,11 @@ export class HostGameView
 
     _bindEvents ()
     {
+        this.els.muteBtn.addEventListener('click', () =>
+        {
+            const muted = soundFX.toggleMute();
+            this.els.muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
         this.els.pauseBtn.addEventListener('click', () => this.roomManager.togglePause());
         this.els.skipPhaseBtn.addEventListener('click', () => this.roomManager.skipCurrentPhase());
         this.els.nextRoundBtn.addEventListener('click', () => this.roomManager.nextRound());
@@ -329,6 +355,68 @@ export class HostGameView
             this.roomManager.leaveRoom(true);
             this.onCloseRoom();
         });
+    }
+
+    _triggerHostSounds (state)
+    {
+        const phaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
+        const phaseChanged = this._lastSoundPhaseKey !== phaseKey;
+
+        if (state.phase !== 'game_over')
+        {
+            soundFX.stopVictoryMusic();
+        }
+
+        if (phaseChanged)
+        {
+            this._lastSoundPhaseKey = phaseKey;
+            this._lastGuessedCount = state.guessedCount || 0;
+            this._lastTickSec = state.timeRemainingSec ?? null;
+
+            if (state.phase === 'countdown')
+            {
+                soundFX.playTransition();
+            }
+            else if (state.phase === 'round_results')
+            {
+                soundFX.playRoundResults();
+            }
+            else if (state.phase === 'game_over')
+            {
+                soundFX.startVictoryMusic();
+            }
+            return;
+        }
+
+        const isGuessing = state.phase === 'part1' || state.phase === 'part2' || state.phase === 'part3';
+        if (isGuessing)
+        {
+            const currentGuessed = state.guessedCount || 0;
+            if (currentGuessed > this._lastGuessedCount)
+            {
+                soundFX.playGuess();
+            }
+            this._lastGuessedCount = currentGuessed;
+
+            if (!state.paused)
+            {
+                const sec = state.timeRemainingSec ?? 0;
+                if (sec !== this._lastTickSec && sec > 0 && sec <= 3)
+                {
+                    soundFX.playTick(true);
+                }
+                this._lastTickSec = sec;
+            }
+        }
+        else if (state.phase === 'countdown' && state.nextPhase === 'part1' && !state.paused)
+        {
+            const sec = state.timeRemainingSec ?? 0;
+            if (sec !== this._lastTickSec && sec > 0)
+            {
+                soundFX.playTick(false);
+            }
+            this._lastTickSec = sec;
+        }
     }
 
     _startSmoothTimer (timeRemainingMs, phaseDurationMs, paused)
@@ -391,17 +479,22 @@ export class HostGameView
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.activeListingWrap.classList.add('is-hidden');
 
-            let nextLabel = 'Image';
             if (state.nextPhase === 'part1')
             {
-                nextLabel = `Round ${state.currentRound}/${state.totalRounds}`;
+                // Round launch keeps 2, 1 countdown
+                this.els.countdownLabel.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
+                this.els.countdownLabel.classList.remove('tori-countdown-label--hero');
+                this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
+                this.els.countdownNum.classList.remove('is-hidden');
             }
-            else if (state.nextPhase === 'part3')
+            else
             {
-                nextLabel = 'Description';
+                // Between parts of a round: NO timer number, just huge next hint name
+                const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
+                this.els.countdownLabel.textContent = nextLabel;
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
+                this.els.countdownNum.classList.add('is-hidden');
             }
-            this.els.countdownLabel.textContent = nextLabel;
-            this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
         }
         else
         {
@@ -410,6 +503,11 @@ export class HostGameView
 
             const meta = PHASE_LABELS[state.phase] || PHASE_LABELS.part1;
             this.els.phaseTitle.textContent = meta.title;
+
+            const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
+            this.els.maxPointsText.textContent = state.phase === 'part1'
+                ? `Max ${baseMax} pts`
+                : `Max ${baseMax} pts (Keep: ${baseMax * KEEP_MULTIPLIER} pts)`;
 
             const sec = Math.max(0, state.timeRemainingSec ?? 0);
             this.els.timerValue.textContent = `${sec}s`;
@@ -593,40 +691,38 @@ export class HostGameView
             const cards = [];
             if (best)
             {
-                const bestChar = renderQuiplashAvatarHtml(best.characterId, { mood: 'happy', size: 'md' });
+                const bestChar = renderQuiplashAvatarHtml(best.characterId, { mood: 'happy', size: 'lg' });
                 cards.push(`
-                    <div class="tori-highlight-card tori-highlight-card--best">
-                        <span class="tori-highlight-tag">🎯 Best Final Answer</span>
-                        <div class="tori-highlight-row">
+                    <section class="tori-panel tori-highlight-panel tori-highlight-panel--best">
+                        <span class="tori-highlight-tag">🎯 Best Answer</span>
+                        <div class="tori-highlight-hero">
                             ${bestChar}
-                            <div>
-                                <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
-                                <div class="tori-highlight-stat">
-                                    <strong>${best.guess} €</strong> vs ${best.actualPrice} € <span>(${best.percentOff}% off)</span>
-                                </div>
-                            </div>
+                            <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
                         </div>
-                        <div class="tori-highlight-item">Round ${best.roundNumber}: ${escapeHtml(best.headline)}</div>
-                    </div>
+                        <div class="tori-highlight-big-stat">
+                            <strong>${best.guess} €</strong>
+                            <span class="tori-highlight-actual">/ ${best.actualPrice} €</span>
+                        </div>
+                        <div class="tori-highlight-off">${best.percentOff}% off</div>
+                    </section>
                 `);
             }
             if (worst)
             {
-                const worstChar = renderQuiplashAvatarHtml(worst.characterId, { mood: 'sad', size: 'md' });
+                const worstChar = renderQuiplashAvatarHtml(worst.characterId, { mood: 'sad', size: 'lg' });
                 cards.push(`
-                    <div class="tori-highlight-card tori-highlight-card--worst">
-                        <span class="tori-highlight-tag">💀 Worst Final Answer</span>
-                        <div class="tori-highlight-row">
+                    <section class="tori-panel tori-highlight-panel tori-highlight-panel--worst">
+                        <span class="tori-highlight-tag">💀 Worst Answer</span>
+                        <div class="tori-highlight-hero">
                             ${worstChar}
-                            <div>
-                                <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
-                                <div class="tori-highlight-stat">
-                                    <strong>${worst.guess} €</strong> vs ${worst.actualPrice} € <span>(${worst.percentOff}% off)</span>
-                                </div>
-                            </div>
+                            <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
                         </div>
-                        <div class="tori-highlight-item">Round ${worst.roundNumber}: ${escapeHtml(worst.headline)}</div>
-                    </div>
+                        <div class="tori-highlight-big-stat">
+                            <strong>${worst.guess} €</strong>
+                            <span class="tori-highlight-actual">/ ${worst.actualPrice} €</span>
+                        </div>
+                        <div class="tori-highlight-off">${worst.percentOff}% off</div>
+                    </section>
                 `);
             }
             this.els.finalHighlights.innerHTML = cards.join('');
