@@ -10,7 +10,7 @@ export const PHASE_DURATIONS_SEC = {
     part3: 20,
     roundStartCountdown: 1,
     betweenHintsCountdown: 1,
-    roundResultsAutoNext: 10
+    roundResultsAutoNext: 20
 };
 
 function createEmptyRoundGuesses() {
