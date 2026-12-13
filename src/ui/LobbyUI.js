@@ -75,7 +75,7 @@ export class LobbyUI
         }
         else
         {
-            this.listingStreams.clear();
+            this.listingStreams.stopSpawning();
         }
     }
 
@@ -832,9 +832,9 @@ export class LobbyUI
         this.els.viewJoin.classList.toggle('is-hidden', viewName !== 'join');
         this.els.viewWaiting.classList.toggle('is-hidden', viewName !== 'waiting');
 
-        if (viewName !== 'waiting')
+        if (viewName === 'home' || viewName === 'join')
         {
-            this.listingStreams.stopSpawning();
+            this.listingStreams.start();
         }
 
         if (viewName === 'home')
