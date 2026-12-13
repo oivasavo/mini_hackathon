@@ -483,6 +483,10 @@
     font-size: 16px;
     line-height: 1.5;
     color: var(--tori-ink);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    max-height: 220px;
+    overflow-y: auto;
 }
 
 .tori-listing-desc.is-hidden {
@@ -992,6 +996,10 @@
     font-size: 14px;
     line-height: 1.45;
     color: var(--tori-ink);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    max-height: 180px;
+    overflow-y: auto;
 }
 
 .tori-player-clue-desc.is-hidden {
