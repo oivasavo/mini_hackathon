@@ -1,0 +1,712 @@
+:root {
+    --tori-red: #e6323b;
+    --tori-red-bright: #ff424d;
+    --tori-red-dark: #bf1f28;
+    --tori-red-deep: #9c151d;
+    --tori-red-soft: #fff1f2;
+    --tori-red-tint: #ffe1e3;
+    --tori-white: #ffffff;
+    --tori-ink: #1f2429;
+    --tori-muted: #5c6670;
+    --tori-border: #e5cfd1;
+    --tori-shadow: 0 18px 45px rgba(125, 14, 21, 0.24);
+    --tori-radius: 16px;
+}
+
+.tori-lobby {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background:
+        radial-gradient(circle at top right, rgba(255, 118, 125, 0.35), transparent 42%),
+        linear-gradient(165deg, var(--tori-red) 0%, #d42630 52%, var(--tori-red-dark) 100%);
+    color: var(--tori-ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.tori-lobby.is-hidden {
+    display: none;
+}
+
+/* Top Tori-style Header Bar */
+.tori-header {
+    width: 100%;
+    background: var(--tori-white);
+    border-bottom: 3px solid var(--tori-red-dark);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+    flex-shrink: 0;
+}
+
+.tori-header-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.tori-brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    user-select: none;
+    line-height: 1;
+}
+
+.tori-brand-tori {
+    font-size: 30px;
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    color: var(--tori-red);
+}
+
+.tori-brand-peli {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--tori-white);
+    background: var(--tori-red);
+    padding: 2px 9px 4px;
+    border-radius: 10px;
+    margin-left: 4px;
+}
+
+.tori-header-nav {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--tori-ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.tori-nav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+    border: 1px solid var(--tori-red-tint);
+}
+
+.tori-nav-pill svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+/* Main Centered Stage */
+.tori-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px 36px;
+}
+
+.tori-card {
+    width: 100%;
+    max-width: 500px;
+    background: var(--tori-white);
+    border-radius: var(--tori-radius);
+    box-shadow: var(--tori-shadow);
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    overflow: hidden;
+}
+
+.tori-card-banner {
+    background: linear-gradient(135deg, var(--tori-red) 0%, var(--tori-red-bright) 100%);
+    color: var(--tori-white);
+    padding: 22px 24px 20px;
+    text-align: center;
+}
+
+.tori-card-banner h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+}
+
+.tori-card-banner p {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.tori-card-body {
+    padding: 22px 24px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+/* Tori Category Icon Strip (inspired by Tori.fi homepage) */
+.tori-icons-strip {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    padding: 12px 10px;
+    border-radius: 12px;
+    background: var(--tori-red-soft);
+    border: 1px solid var(--tori-red-tint);
+}
+
+.tori-icon-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: var(--tori-red);
+    text-align: center;
+}
+
+.tori-icon-tile svg {
+    width: 22px;
+    height: 22px;
+    stroke: var(--tori-red);
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tori-icon-tile span {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--tori-muted);
+    line-height: 1.15;
+}
+
+/* Alert / Error Banner */
+.tori-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+.tori-alert.is-hidden {
+    display: none;
+}
+
+.tori-alert--error {
+    background: #fff0f1;
+    color: #b41822;
+    border: 1px solid #f7bcc1;
+}
+
+.tori-alert--info {
+    background: #fff6e8;
+    color: #8a4b00;
+    border: 1px solid #f5d29c;
+}
+
+/* Tori Search-Bar-Style Input */
+.tori-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.tori-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--tori-ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.tori-required {
+    color: var(--tori-red);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.tori-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.tori-input-icon {
+    position: absolute;
+    left: 14px;
+    width: 20px;
+    height: 20px;
+    color: var(--tori-red);
+    pointer-events: none;
+}
+
+.tori-input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 50px;
+    padding: 0 16px 0 44px;
+    border: 2px solid #d4d8df;
+    border-radius: 12px;
+    background: var(--tori-white);
+    color: var(--tori-ink);
+    font-size: 16px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.tori-input::placeholder {
+    color: #8b949e;
+    font-weight: 400;
+}
+
+.tori-input:focus {
+    border-color: var(--tori-red);
+    box-shadow: 0 0 0 3px rgba(230, 50, 59, 0.18);
+}
+
+.tori-input.is-invalid {
+    border-color: var(--tori-red);
+    background: #fff8f8;
+}
+
+.tori-input--code {
+    padding: 0 16px;
+    height: 64px;
+    text-align: center;
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: 0.38em;
+    text-indent: 0.38em;
+    font-variant-numeric: tabular-nums;
+}
+
+.tori-helper {
+    font-size: 12px;
+    color: var(--tori-muted);
+    margin: 0;
+}
+
+/* Action Buttons */
+.tori-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.tori-actions--stack {
+    grid-template-columns: 1fr;
+}
+
+.tori-btn {
+    appearance: none;
+    border: none;
+    border-radius: 12px;
+    min-height: 50px;
+    padding: 12px 18px;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.1s ease, background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.tori-btn svg {
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+}
+
+.tori-btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.tori-btn:disabled {
+    opacity: 0.58;
+    cursor: not-allowed;
+}
+
+.tori-btn--primary {
+    background: var(--tori-red);
+    color: var(--tori-white);
+    box-shadow: 0 6px 16px rgba(230, 50, 59, 0.3);
+}
+
+.tori-btn--primary:hover:not(:disabled) {
+    background: var(--tori-red-dark);
+}
+
+.tori-btn--secondary {
+    background: var(--tori-white);
+    color: var(--tori-red);
+    border: 2px solid var(--tori-red);
+}
+
+.tori-btn--secondary:hover:not(:disabled) {
+    background: var(--tori-red-soft);
+}
+
+.tori-btn--ghost {
+    background: transparent;
+    color: var(--tori-muted);
+    border: 1.5px solid #d9dde3;
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.tori-btn--ghost:hover:not(:disabled) {
+    background: #f6f7f9;
+    color: var(--tori-ink);
+}
+
+.tori-btn--launch {
+    min-height: 54px;
+    font-size: 17px;
+    letter-spacing: 0.01em;
+}
+
+/* Sub-view header row */
+.tori-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.tori-subhead h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--tori-ink);
+}
+
+.tori-back-btn {
+    appearance: none;
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+    border: 1px solid var(--tori-red-tint);
+    border-radius: 999px;
+    padding: 7px 13px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.tori-back-btn:hover {
+    background: var(--tori-red-tint);
+}
+
+/* Waiting Area Room Code Ticket */
+.tori-room-ticket {
+    background: linear-gradient(135deg, var(--tori-red) 0%, var(--tori-red-dark) 100%);
+    color: var(--tori-white);
+    border-radius: 14px;
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    box-shadow: 0 8px 22px rgba(201, 36, 45, 0.25);
+}
+
+.tori-room-ticket-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tori-room-ticket-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    opacity: 0.9;
+}
+
+.tori-room-code {
+    font-size: 40px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 0.16em;
+    font-variant-numeric: tabular-nums;
+}
+
+.tori-room-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 4px;
+    opacity: 0.95;
+}
+
+.tori-mode-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #7dff9b;
+    box-shadow: 0 0 0 3px rgba(125, 255, 155, 0.25);
+}
+
+.tori-mode-dot--local {
+    background: #ffd166;
+    box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25);
+}
+
+.tori-copy-btn {
+    appearance: none;
+    background: rgba(255, 255, 255, 0.18);
+    color: var(--tori-white);
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+    white-space: nowrap;
+    transition: background-color 0.15s ease;
+}
+
+.tori-copy-btn:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+/* Players Section in Waiting Area */
+.tori-players-box {
+    border: 1.5px solid var(--tori-border);
+    border-radius: 14px;
+    background: #fffbfb;
+    overflow: hidden;
+}
+
+.tori-players-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--tori-red-soft);
+    border-bottom: 1px solid var(--tori-red-tint);
+}
+
+.tori-players-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--tori-ink);
+}
+
+.tori-player-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--tori-red);
+    color: var(--tori-white);
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 11px;
+    border-radius: 999px;
+}
+
+.tori-player-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.tori-player-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--tori-white);
+    border: 1px solid #f0dfe1;
+    border-radius: 10px;
+}
+
+.tori-player-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.tori-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--tori-red);
+    color: var(--tori-white);
+    font-size: 15px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.tori-player-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--tori-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tori-player-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.tori-badge-host {
+    background: var(--tori-red);
+    color: var(--tori-white);
+    font-size: 12px;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: lowercase;
+    letter-spacing: 0.02em;
+}
+
+.tori-badge-you {
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+    border: 1px solid var(--tori-red-tint);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+/* Guest Waiting Status */
+.tori-waiting-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--tori-red-soft);
+    border: 1.5px dashed var(--tori-red);
+    color: var(--tori-red-dark);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.tori-pulse-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--tori-red);
+    animation: tori-pulse 1.3s ease-in-out infinite;
+    flex-shrink: 0;
+}
+
+@keyframes tori-pulse {
+    0%, 100% {
+        transform: scale(0.9);
+        opacity: 0.55;
+    }
+    50% {
+        transform: scale(1.25);
+        opacity: 1;
+    }
+}
+
+/* View visibility helpers */
+.tori-view.is-hidden {
+    display: none;
+}
+
+/* Subtle Shake on invalid submit */
+@keyframes tori-shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+}
+
+.tori-shake {
+    animation: tori-shake 0.32s ease;
+}
+
+/* Responsive adjustments for smaller phones */
+@media (max-width: 520px) {
+    .tori-header-inner {
+        padding: 10px 14px;
+    }
+
+    .tori-brand-tori {
+        font-size: 26px;
+    }
+
+    .tori-brand-peli {
+        font-size: 22px;
+        padding: 2px 8px 3px;
+    }
+
+    .tori-card-banner {
+        padding: 18px 18px 16px;
+    }
+
+    .tori-card-banner h1 {
+        font-size: 24px;
+    }
+
+    .tori-card-body {
+        padding: 18px 16px 20px;
+    }
+
+    .tori-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .tori-room-ticket {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .tori-copy-btn {
+        width: 100%;
+        text-align: center;
+    }
+
+    .tori-icons-strip {
+        gap: 4px;
+        padding: 10px 6px;
+    }
+}
