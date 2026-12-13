@@ -17,10 +17,10 @@
     position: fixed;
     inset: 0;
     z-index: 20;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow: hidden;
     background:
         radial-gradient(circle at top right, rgba(255, 118, 125, 0.35), transparent 42%),
         linear-gradient(165deg, var(--tori-red) 0%, #d42630 52%, var(--tori-red-dark) 100%);
@@ -110,11 +110,13 @@
     position: relative;
     z-index: 2;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 24px 16px 36px;
+    padding: 14px 16px;
+    box-sizing: border-box;
 }
 
 /* Host Waiting Room Listing Photo Streams (Left going UP, Right going DOWN) */
@@ -177,43 +179,103 @@
 .tori-card {
     width: 100%;
     max-width: 500px;
+    max-height: calc(100dvh - 86px);
     background: var(--tori-white);
     border-radius: var(--tori-radius);
     box-shadow: var(--tori-shadow);
     border: 2px solid rgba(255, 255, 255, 0.85);
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
     transition: max-width 0.2s ease;
 }
 
 .tori-card--host-waiting {
-    max-width: 960px;
-}
-
-.tori-card-banner {
-    background: linear-gradient(135deg, var(--tori-red) 0%, var(--tori-red-bright) 100%);
-    color: var(--tori-white);
-    padding: 22px 24px 20px;
-    text-align: center;
-}
-
-.tori-card-banner h1 {
-    margin: 0;
-    font-size: 28px;
-    font-weight: 900;
-    letter-spacing: -0.02em;
-}
-
-.tori-card-banner p {
-    margin: 6px 0 0;
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.92);
+    max-width: 1040px;
+    height: calc(100dvh - 86px);
 }
 
 .tori-card-body {
-    padding: 22px 24px 24px;
+    flex: 1;
+    min-height: 0;
+    padding: 18px 20px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
+    overflow-y: auto;
+}
+
+.tori-card--host-waiting .tori-card-body {
+    padding: 14px 18px;
+    gap: 10px;
+    overflow: hidden;
+}
+
+.tori-card--host-waiting [data-view="waiting"] {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.tori-card--host-waiting .tori-room-ticket {
+    padding: 10px 18px;
+}
+
+.tori-card--host-waiting .tori-room-code {
+    font-size: 32px;
+}
+
+.tori-card--host-waiting .tori-rounds-box {
+    margin-top: 8px !important;
+    padding: 8px 12px;
+}
+
+.tori-card--host-waiting .tori-rounds-head {
+    margin-bottom: 6px;
+}
+
+.tori-card--host-waiting .tori-round-pill {
+    min-height: 36px;
+}
+
+.tori-card--host-waiting .tori-categories-box {
+    margin-top: 8px !important;
+    position: relative;
+}
+
+.tori-card--host-waiting .tori-cat-toggle-head {
+    padding: 8px 12px;
+}
+
+.tori-card--host-waiting .tori-cat-panel {
+    max-height: 150px;
+    overflow-y: auto;
+}
+
+.tori-card--host-waiting .tori-players-box {
+    flex: 1;
+    min-height: 160px;
+    margin-top: 10px !important;
+    display: flex;
+    flex-direction: column;
+}
+
+.tori-waiting-footer {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.tori-card--host-waiting .tori-waiting-footer {
+    flex-direction: row;
+    align-items: center;
+}
+
+.tori-card--host-waiting .tori-waiting-footer .tori-actions {
+    flex: 1;
 }
 
 /* Tori Category Icon Strip (inspired by Tori.fi homepage) */
@@ -599,11 +661,12 @@
 /* Host Scattered Waiting Arena */
 .tori-stage-arena {
     position: relative;
+    flex: 1;
     list-style: none;
     margin: 0;
     padding: 0;
     width: 100%;
-    height: 420px;
+    min-height: 150px;
     overflow: hidden;
     background:
         radial-gradient(circle, rgba(230, 50, 59, 0.08) 1.5px, transparent 1.5px);

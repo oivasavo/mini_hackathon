@@ -162,8 +162,6 @@ export function renderRoundGuessGraph (container, roundSummary)
         {
             seriesSvg += `
                 <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="8.5" fill="${color}" stroke="#ffffff" stroke-width="2.5" />
-                <text x="${pt.x.toFixed(1)}" y="${(pt.y - 14).toFixed(1)}" text-anchor="middle"
-                      font-size="15" font-weight="900" fill="${color}">${pt.val}€</text>
             `;
         }
     });

@@ -78,7 +78,7 @@ export class HostGameView
         const isResults = state.phase === 'round_results';
         const isGameOver = state.phase === 'game_over';
 
-        this.els.pauseBtn.classList.toggle('is-hidden', !(isGuessing || isCountdown));
+        this.els.pauseBtn.classList.toggle('is-hidden', !(isGuessing || isCountdown || isResults));
         this.els.pauseBtn.textContent = state.paused ? '▶ Resume' : '⏸ Pause';
         this.els.pauseBtn.classList.toggle('is-paused', Boolean(state.paused));
         this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
@@ -483,13 +483,12 @@ export class HostGameView
 
             if (state.nextPhase === 'part1')
             {
-                // Round launch shows Round X/N + "Title" + 2, 1 countdown
+                // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
                 this.els.countdownLabel.textContent = 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
-                this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
-                this.els.countdownNum.classList.remove('is-hidden');
+                this.els.countdownNum.classList.add('is-hidden');
             }
             else
             {
@@ -613,9 +612,11 @@ export class HostGameView
             this.els.resultThumb.classList.add('is-hidden');
         }
 
+        const autoSec = Math.max(0, state.timeRemainingSec ?? 0);
+        const timerTag = state.paused ? ' (Paused)' : ` (${autoSec}s)`;
         this.els.nextRoundBtn.textContent = summary.roundNumber >= summary.totalRounds
-            ? 'Final Scoreboard →'
-            : 'Next Round →';
+            ? `Final Scoreboard${timerTag} →`
+            : `Next Round${timerTag} →`;
 
         const summaryKey = `${summary.roundNumber}-${(summary.results || []).length}`;
         if (this._lastSummaryRound !== summaryKey)

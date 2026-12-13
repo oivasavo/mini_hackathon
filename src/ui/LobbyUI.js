@@ -115,11 +115,6 @@ export class LobbyUI
 
             <main class="tori-main">
                 <section class="tori-card" aria-label="ToriPeli Lobby">
-                    <div class="tori-card-banner">
-                        <h1>ToriPeli</h1>
-                        <p>Guess the real Tori listing price across 3 clues</p>
-                    </div>
-
                     <div class="tori-card-body">
                         <div class="tori-alert is-hidden" role="alert" data-el="alert"></div>
 
@@ -276,20 +271,20 @@ export class LobbyUI
                                 </div>
                             </div>
 
-                            <!-- Host-only Launch Game button -->
-                            <div class="tori-actions tori-actions--stack is-hidden" style="margin-top: 14px;" data-el="hostControls">
-                                <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="launchGameBtn">
-                                    Launch Game
-                                </button>
-                            </div>
+                            <!-- Host-only Launch + Close footer -->
+                            <div class="tori-waiting-footer">
+                                <div class="tori-actions tori-actions--stack is-hidden" data-el="hostControls">
+                                    <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="launchGameBtn">
+                                        Launch Game
+                                    </button>
+                                </div>
 
-                            <!-- Guest-only Waiting Indicator -->
-                            <div class="tori-waiting-banner is-hidden" style="margin-top: 14px;" data-el="guestWaitingBanner">
-                                <span class="tori-pulse-dot" aria-hidden="true"></span>
-                                <span>Waiting for host</span>
-                            </div>
+                                <!-- Guest-only Waiting Indicator -->
+                                <div class="tori-waiting-banner is-hidden" data-el="guestWaitingBanner">
+                                    <span class="tori-pulse-dot" aria-hidden="true"></span>
+                                    <span>Waiting for host</span>
+                                </div>
 
-                            <div class="tori-actions tori-actions--stack" style="margin-top: 10px;">
                                 <button type="button" class="tori-btn tori-btn--ghost" data-el="leaveRoomBtn">
                                     Leave Room
                                 </button>
@@ -642,14 +637,14 @@ export class LobbyUI
         }
 
         const existing = Array.from(this._playerPositions.values());
-        let best = { x: 14 + Math.random() * 72, y: 22 + Math.random() * 58 };
+        let best = { x: 14 + Math.random() * 72, y: 28 + Math.random() * 44 };
         let bestMinDist = -1;
 
         for (let i = 0; i < 20; i += 1)
         {
             const cand = {
                 x: 12 + Math.random() * 76,
-                y: 22 + Math.random() * 58
+                y: 28 + Math.random() * 44
             };
             if (existing.length === 0)
             {
