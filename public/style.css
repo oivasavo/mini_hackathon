@@ -1,15 +1,25 @@
 body {
     margin: 0;
     padding: 0;
-    color: rgba(255, 255, 255, 0.87);
-    background-color: #ff0404;
+    color: rgba(255, 255, 255, 0.92);
+    background-color: #e6323b;
 }
 
 #app {
     width: 100%;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     display: flex;
     justify-content: center;
     align-items: center;
+}
+
+#game-container {
+    width: 100%;
+    height: 100%;
+}
+
+#game-container.is-hidden {
+    display: none;
 }
