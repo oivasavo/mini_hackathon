@@ -1,16 +1,16 @@
 import './lobby.css';
+import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 
 export class LobbyUI
 {
-    constructor (mountTarget, roomManager, options = {})
+    constructor (mountTarget, roomManager)
     {
         this.mountTarget = typeof mountTarget === 'string'
             ? document.getElementById(mountTarget)
             : mountTarget;
         this.roomManager = roomManager;
-        this.onGameStart = options.onGameStart || (() => {});
 
         this.currentView = 'home'; // 'home' | 'join' | 'waiting'
         this.busy = false;
@@ -19,9 +19,7 @@ export class LobbyUI
         this._renderShell();
         this._cacheElements();
         this._bindDomEvents();
-        this._bindRoomEvents();
 
-        // Restore previously typed name if available
         try
         {
             const savedName = window.localStorage.getItem(STORAGE_NAME_KEY);
@@ -32,13 +30,13 @@ export class LobbyUI
         }
         catch (_)
         {
-            // Ignore storage access restrictions
+            // Ignore storage restrictions
         }
 
         this._showView('home');
     }
 
-    show (noticeMessage = '')
+    showHome (noticeMessage = '')
     {
         this.els.root.classList.remove('is-hidden');
         this._showView('home');
@@ -50,6 +48,13 @@ export class LobbyUI
         {
             this._clearAlert();
         }
+    }
+
+    showWaiting (state)
+    {
+        this.els.root.classList.remove('is-hidden');
+        this._renderWaitingRoom(state);
+        this._showView('waiting');
     }
 
     hide ()
@@ -84,58 +89,18 @@ export class LobbyUI
                 <section class="tori-card" aria-label="ToriPeli Lobby">
                     <div class="tori-card-banner">
                         <h1>ToriPeli</h1>
-                        <p>Create a live room or join friends with a 3-digit code</p>
+                        <p>Guess the real Tori listing price across 3 clues</p>
                     </div>
 
                     <div class="tori-card-body">
                         <div class="tori-alert is-hidden" role="alert" data-el="alert"></div>
 
-                        <!-- HOME VIEW: Mandatory Name + Create / Join -->
+                        <!-- HOME VIEW -->
                         <div class="tori-view" data-view="home">
-                            <div class="tori-icons-strip" aria-hidden="true">
-                                <div class="tori-icon-tile">
-                                    <svg viewBox="0 0 24 24">
-                                        <path d="M4 11V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v4"></path>
-                                        <path d="M2 12a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5H2v-5z"></path>
-                                        <path d="M5 17v3M19 17v3"></path>
-                                    </svg>
-                                    <span>Koti</span>
-                                </div>
-                                <div class="tori-icon-tile">
-                                    <svg viewBox="0 0 24 24">
-                                        <path d="M6 4l3-1 3 2 3-2 3 1 3 4-3 2v10H6V10L3 8l3-4z"></path>
-                                    </svg>
-                                    <span>Vaatteet</span>
-                                </div>
-                                <div class="tori-icon-tile">
-                                    <svg viewBox="0 0 24 24">
-                                        <rect x="6" y="3" width="12" height="18" rx="2"></rect>
-                                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                                    </svg>
-                                    <span>Elektroniikka</span>
-                                </div>
-                                <div class="tori-icon-tile">
-                                    <svg viewBox="0 0 24 24">
-                                        <path d="M5 14l2-5h10l2 5"></path>
-                                        <rect x="3" y="14" width="18" height="5" rx="2"></rect>
-                                        <circle cx="7" cy="19" r="1.5"></circle>
-                                        <circle cx="17" cy="19" r="1.5"></circle>
-                                    </svg>
-                                    <span>Autot</span>
-                                </div>
-                                <div class="tori-icon-tile">
-                                    <svg viewBox="0 0 24 24">
-                                        <circle cx="12" cy="12" r="8"></circle>
-                                        <path d="M8 12h8M12 8v8"></path>
-                                    </svg>
-                                    <span>Pelit</span>
-                                </div>
-                            </div>
-
-                            <div class="tori-field" style="margin-top: 16px;">
+                            <div class="tori-field">
                                 <label class="tori-label" for="toripeli-name-input">
-                                    <span>Your name</span>
-                                    <span class="tori-required">Required *</span>
+                                    <span>Player name</span>
+                                    <span class="tori-required">Required to join</span>
                                 </label>
                                 <div class="tori-input-wrap">
                                     <svg class="tori-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -148,34 +113,33 @@ export class LobbyUI
                                         type="text"
                                         maxlength="20"
                                         autocomplete="nickname"
-                                        placeholder="Enter your name..."
-                                        required
+                                        placeholder="Enter your name to join a room..."
                                         data-el="nameInput"
                                     />
                                 </div>
-                                <p class="tori-helper">Choose a display name before creating or joining a room.</p>
+                                <p class="tori-helper">Hosting a room does not need a name. The host does not play.</p>
                             </div>
 
-                            <div class="tori-actions" style="margin-top: 18px;">
-                                <button type="button" class="tori-btn tori-btn--primary" data-el="createRoomBtn">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="9"></circle>
-                                        <line x1="12" y1="8" x2="12" y2="16"></line>
-                                        <line x1="8" y1="12" x2="16" y2="12"></line>
-                                    </svg>
-                                    <span data-el="createRoomBtnText">Create a Room</span>
-                                </button>
-                                <button type="button" class="tori-btn tori-btn--secondary" data-el="openJoinBtn">
+                            <div class="tori-actions tori-actions--stack" style="margin-top: 18px;">
+                                <button type="button" class="tori-btn tori-btn--primary" data-el="openJoinBtn">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <circle cx="11" cy="11" r="7"></circle>
                                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                                     </svg>
                                     <span>Join a Room</span>
                                 </button>
+                                <button type="button" class="tori-btn tori-btn--secondary" data-el="createRoomBtn">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="9"></circle>
+                                        <line x1="12" y1="8" x2="12" y2="16"></line>
+                                        <line x1="8" y1="12" x2="16" y2="12"></line>
+                                    </svg>
+                                    <span data-el="createRoomBtnText">Create a room as a host</span>
+                                </button>
                             </div>
                         </div>
 
-                        <!-- JOIN VIEW: 3-Digit Room Code Entry -->
+                        <!-- JOIN VIEW -->
                         <div class="tori-view is-hidden" data-view="join">
                             <div class="tori-subhead">
                                 <h2>Join a Room</h2>
@@ -201,7 +165,7 @@ export class LobbyUI
                                         placeholder="123"
                                         data-el="codeInput"
                                     />
-                                    <p class="tori-helper">Ask the host for their 3-number room code.</p>
+                                    <p class="tori-helper">You can join waiting or ongoing games. Matching an existing player name inherits their points.</p>
                                 </div>
 
                                 <div class="tori-actions tori-actions--stack">
@@ -216,9 +180,12 @@ export class LobbyUI
                         <div class="tori-view is-hidden" data-view="waiting">
                             <div class="tori-room-ticket">
                                 <div class="tori-room-ticket-meta">
-                                    <span class="tori-room-ticket-label">Room Code</span>
+                                    <div class="tori-ticket-top-row">
+                                        <span class="tori-room-ticket-label">Room Code</span>
+                                        <span class="tori-ticket-host-pill is-hidden" data-el="hostTicketBadge">host</span>
+                                    </div>
                                     <span class="tori-room-code" data-el="roomCodeDisplay">---</span>
-                                    <span class="tori-room-mode" data-el="roomModeDisplay">
+                                    <span class="tori-room-mode">
                                         <span class="tori-mode-dot" data-el="roomModeDot"></span>
                                         <span data-el="roomModeText">Live room</span>
                                     </span>
@@ -228,19 +195,46 @@ export class LobbyUI
                                 </button>
                             </div>
 
-                            <div class="tori-players-box" style="margin-top: 16px;">
-                                <div class="tori-players-header">
-                                    <h2 class="tori-players-title">Waiting Area</h2>
-                                    <span class="tori-player-count" data-el="playerCountBadge">1 player</span>
+                            <!-- Host-only Round Selector (3, 5, 10) -->
+                            <div class="tori-rounds-box is-hidden" style="margin-top: 16px;" data-el="hostRoundsBox">
+                                <div class="tori-rounds-head">
+                                    <span class="tori-rounds-label">Number of rounds</span>
+                                    <span class="tori-rounds-hint">Host setting</span>
                                 </div>
-                                <ul class="tori-player-list" data-el="playerList"></ul>
+                                <div class="tori-rounds-grid" data-el="roundsButtons">
+                                    ${ALLOWED_ROUND_COUNTS.map((n) => `
+                                        <button type="button" class="tori-round-pill" data-round-count="${n}">
+                                            ${n} Rounds
+                                        </button>
+                                    `).join('')}
+                                </div>
                             </div>
 
-                            <!-- Host Controls -->
-                            <div class="tori-actions tori-actions--stack" style="margin-top: 16px;" data-el="hostControls">
+                            <!-- Guest read-only rounds summary -->
+                            <div class="tori-guest-meta is-hidden" style="margin-top: 14px;" data-el="guestRoundsInfo">
+                                Match length: <strong data-el="guestRoundsValue">5 rounds</strong>
+                            </div>
+
+                            <!-- Player List (Host is NOT included) -->
+                            <div class="tori-players-box" style="margin-top: 16px;">
+                                <div class="tori-players-header">
+                                    <h2 class="tori-players-title">Joined Players</h2>
+                                    <span class="tori-player-count" data-el="playerCountBadge">0 players</span>
+                                </div>
+                                <ul class="tori-player-list" data-el="playerList"></ul>
+                                <div class="tori-empty-players is-hidden" data-el="emptyPlayersMsg">
+                                    No players have joined yet. Share the 3-digit room code above!
+                                </div>
+                            </div>
+
+                            <!-- Host-only Launch Game button -->
+                            <div class="tori-actions tori-actions--stack is-hidden" style="margin-top: 16px;" data-el="hostControls">
                                 <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="launchGameBtn">
                                     Launch Game
                                 </button>
+                                <p class="tori-helper" style="text-align: center;" data-el="hostLaunchHint">
+                                    Host screen shows listings, live guesses, graphs &amp; scoreboard (host does not play).
+                                </p>
                             </div>
 
                             <!-- Guest Waiting Indicator -->
@@ -288,11 +282,20 @@ export class LobbyUI
             joinSubmitBtnText: q('[data-el="joinSubmitBtnText"]'),
 
             roomCodeDisplay: q('[data-el="roomCodeDisplay"]'),
+            hostTicketBadge: q('[data-el="hostTicketBadge"]'),
             roomModeDot: q('[data-el="roomModeDot"]'),
             roomModeText: q('[data-el="roomModeText"]'),
             copyCodeBtn: q('[data-el="copyCodeBtn"]'),
+
+            hostRoundsBox: q('[data-el="hostRoundsBox"]'),
+            roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
+            guestRoundsInfo: q('[data-el="guestRoundsInfo"]'),
+            guestRoundsValue: q('[data-el="guestRoundsValue"]'),
+
             playerCountBadge: q('[data-el="playerCountBadge"]'),
             playerList: q('[data-el="playerList"]'),
+            emptyPlayersMsg: q('[data-el="emptyPlayersMsg"]'),
+
             hostControls: q('[data-el="hostControls"]'),
             launchGameBtn: q('[data-el="launchGameBtn"]'),
             guestWaitingBanner: q('[data-el="guestWaitingBanner"]'),
@@ -316,7 +319,7 @@ export class LobbyUI
             }
         });
 
-        this.els.createRoomBtn.addEventListener('click', () => this._handleCreateRoom());
+        this.els.createRoomBtn.addEventListener('click', () => this._handleCreateRoomAsHost());
         this.els.openJoinBtn.addEventListener('click', () => this._handleOpenJoin());
 
         this.els.joinBackBtn.addEventListener('click', () =>
@@ -346,6 +349,15 @@ export class LobbyUI
             this._handleJoinSubmit();
         });
 
+        for (const btn of this.els.roundsButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const count = Number(btn.getAttribute('data-round-count'));
+                this.roomManager.setTotalRounds(count);
+            });
+        }
+
         this.els.copyCodeBtn.addEventListener('click', () => this._handleCopyCode());
 
         this.els.launchGameBtn.addEventListener('click', () =>
@@ -361,28 +373,6 @@ export class LobbyUI
         });
     }
 
-    _bindRoomEvents ()
-    {
-        this.roomManager.on('update', (state) =>
-        {
-            if (state.status === 'waiting')
-            {
-                this._renderWaitingRoom(state);
-            }
-        });
-
-        this.roomManager.on('gameStart', (state) =>
-        {
-            this.hide();
-            this.onGameStart(state);
-        });
-
-        this.roomManager.on('roomClosed', ({ reason }) =>
-        {
-            this.show(reason || 'The room was closed.');
-        });
-    }
-
     _getValidatedName ()
     {
         const name = this.els.nameInput.value.trim();
@@ -392,22 +382,16 @@ export class LobbyUI
             this.els.nameInput.classList.remove('tori-shake');
             void this.els.nameInput.offsetWidth;
             this.els.nameInput.classList.add('tori-shake');
-            this._setAlert('Please enter your name before continuing.', 'error');
+            this._setAlert('Please enter your player name before joining a room.', 'error');
             this.els.nameInput.focus();
             return null;
         }
         return name.slice(0, 20);
     }
 
-    async _handleCreateRoom ()
+    async _handleCreateRoomAsHost ()
     {
         if (this.busy)
-        {
-            return;
-        }
-
-        const name = this._getValidatedName();
-        if (!name)
         {
             return;
         }
@@ -417,9 +401,7 @@ export class LobbyUI
 
         try
         {
-            const state = await this.roomManager.createRoom(name);
-            this._renderWaitingRoom(state);
-            this._showView('waiting');
+            await this.roomManager.createRoomAsHost();
         }
         catch (err)
         {
@@ -482,9 +464,7 @@ export class LobbyUI
 
         try
         {
-            const state = await this.roomManager.joinRoom(code, name);
-            this._renderWaitingRoom(state);
-            this._showView('waiting');
+            await this.roomManager.joinRoom(code, name);
         }
         catch (err)
         {
@@ -529,7 +509,12 @@ export class LobbyUI
 
     _renderWaitingRoom (state)
     {
+        const isHost = state.role === 'host';
+        const players = isHost ? (state.players || []) : (state.lobbyPlayers || []);
+        const count = players.length;
+
         this.els.roomCodeDisplay.textContent = state.code || '---';
+        this.els.hostTicketBadge.classList.toggle('is-hidden', !isHost);
 
         const isOnline = state.mode === 'online';
         this.els.roomModeDot.className = isOnline
@@ -539,13 +524,30 @@ export class LobbyUI
             ? 'Live online room'
             : 'Local browser room';
 
-        const count = state.players.length;
         this.els.playerCountBadge.textContent = `${count} ${count === 1 ? 'player' : 'players'}`;
-        this.els.headerStatusText.textContent = `Room ${state.code}`;
+        this.els.headerStatusText.textContent = isHost
+            ? `Host • Room ${state.code}`
+            : `Room ${state.code}`;
 
-        // Rebuild player list safely using DOM nodes
+        // Round selector (host only) vs read-only round info (players)
+        this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
+        this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
+        this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds`;
+
+        if (isHost)
+        {
+            for (const btn of this.els.roundsButtons)
+            {
+                const n = Number(btn.getAttribute('data-round-count'));
+                btn.classList.toggle('is-active', n === state.totalRounds);
+            }
+        }
+
+        // Player list (Host is NEVER included)
         this.els.playerList.innerHTML = '';
-        for (const player of state.players)
+        this.els.emptyPlayersMsg.classList.toggle('is-hidden', count > 0);
+
+        for (const player of players)
         {
             const li = document.createElement('li');
             li.className = 'tori-player-item';
@@ -567,7 +569,7 @@ export class LobbyUI
             const badges = document.createElement('div');
             badges.className = 'tori-player-badges';
 
-            if (state.localPlayer && player.id === state.localPlayer.id)
+            if (!isHost && state.me && player.id === state.me.id)
             {
                 const youBadge = document.createElement('span');
                 youBadge.className = 'tori-badge-you';
@@ -575,32 +577,15 @@ export class LobbyUI
                 badges.appendChild(youBadge);
             }
 
-            if (player.isHost)
-            {
-                const hostBadge = document.createElement('span');
-                hostBadge.className = 'tori-badge-host';
-                hostBadge.textContent = 'host';
-                badges.appendChild(hostBadge);
-            }
-
             li.appendChild(main);
             li.appendChild(badges);
             this.els.playerList.appendChild(li);
         }
 
-        // Toggle host launch controls vs guest waiting banner
-        if (state.isHost)
-        {
-            this.els.hostControls.classList.remove('is-hidden');
-            this.els.guestWaitingBanner.classList.add('is-hidden');
-            this.els.leaveRoomBtn.textContent = 'Close Room';
-        }
-        else
-        {
-            this.els.hostControls.classList.add('is-hidden');
-            this.els.guestWaitingBanner.classList.remove('is-hidden');
-            this.els.leaveRoomBtn.textContent = 'Leave Room';
-        }
+        // Launch Game button is strictly HOST ONLY
+        this.els.hostControls.classList.toggle('is-hidden', !isHost);
+        this.els.guestWaitingBanner.classList.toggle('is-hidden', isHost);
+        this.els.leaveRoomBtn.textContent = isHost ? 'Close Room' : 'Leave Room';
     }
 
     _showView (viewName)
@@ -635,12 +620,12 @@ export class LobbyUI
         }
         else
         {
-            this.els.createRoomBtnText.textContent = 'Create a Room';
+            this.els.createRoomBtnText.textContent = 'Create a room as a host';
         }
 
         if (busy && mode === 'joining')
         {
-            this.els.joinSubmitBtnText.textContent = `Looking for Room ${code}...`;
+            this.els.joinSubmitBtnText.textContent = `Joining Room ${code}...`;
         }
         else
         {

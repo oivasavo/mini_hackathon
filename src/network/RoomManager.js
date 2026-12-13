@@ -1,4 +1,5 @@
 import Peer from 'peerjs';
+import { GameEngine } from '../game/GameEngine';
 
 const PEER_PREFIX = 'toripeli-v1-room-';
 const LOCAL_CHANNEL_NAME = 'toripeli-local-rooms-v1';
@@ -7,18 +8,17 @@ const HOST_SIGNAL_TIMEOUT_MS = 6000;
 const JOIN_TIMEOUT_MS = 8500;
 const MAX_CODE_ATTEMPTS = 6;
 
-function createPlayerId ()
+function createId ()
 {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     {
         return crypto.randomUUID();
     }
-    return `player-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
 function generateRoomCode ()
 {
-    // 3-digit numeric code from 100 to 999
     return String(Math.floor(100 + Math.random() * 900));
 }
 
@@ -33,20 +33,21 @@ export class RoomManager
     {
         this.peer = null;
         this.hostConnection = null;
-        this.peerConnections = new Map();
+        this.peerConnections = new Map(); // playerId -> DataConnection
+        this.localPlayerIds = new Set();  // playerIds connected via BroadcastChannel
         this.channel = null;
+        this.engine = null; // Host-only authoritative GameEngine
 
         this.code = null;
-        this.isHost = false;
+        this.role = null; // 'host' | 'player'
         this.mode = null; // 'online' | 'local'
-        this.status = 'idle'; // 'idle' | 'waiting' | 'playing'
-        this.localPlayer = null;
-        this.players = [];
+        this.localPlayerId = null;
+        this.currentState = null;
 
         this.listeners = {
-            update: new Set(),
-            gameStart: new Set(),
-            roomClosed: new Set()
+            state: new Set(),
+            roomClosed: new Set(),
+            notice: new Set()
         };
 
         this._boundUnload = () => this.leaveRoom(true);
@@ -97,36 +98,20 @@ export class RoomManager
 
     getState ()
     {
-        return {
-            code: this.code,
-            isHost: this.isHost,
-            mode: this.mode,
-            status: this.status,
-            localPlayer: this.localPlayer ? { ...this.localPlayer } : null,
-            players: this.players.map((p) => ({ ...p }))
-        };
+        return this.currentState;
     }
 
-    async createRoom (rawName)
+    /**
+     * Host creates a new room WITHOUT needing a name. Host does not play.
+     */
+    async createRoomAsHost ()
     {
-        const name = sanitizeName(rawName);
-        if (!name)
-        {
-            throw new Error('Please enter your name first.');
-        }
-
         this.leaveRoom(false);
 
-        const localPlayer = {
-            id: createPlayerId(),
-            name,
-            isHost: true
-        };
-
-        this.localPlayer = localPlayer;
-        this.isHost = true;
-        this.status = 'waiting';
-        this.players = [localPlayer];
+        this.role = 'host';
+        this.engine = new GameEngine({
+            onStateChange: () => this._broadcastHostState()
+        });
 
         let attempt = 0;
         let lastCode = null;
@@ -137,7 +122,6 @@ export class RoomManager
             const candidateCode = generateRoomCode();
             lastCode = candidateCode;
 
-            // Avoid colliding with a live room hosted in another tab on this browser
             const existingLocal = await this._probeLocalRoom(candidateCode);
             if (existingLocal)
             {
@@ -152,35 +136,33 @@ export class RoomManager
                 this.peer = result.peer;
                 this._bindHostPeerEvents(this.peer);
                 this._bindHostLocalChannel();
-                const state = this.getState();
-                this._emit('update', state);
-                return state;
+                this._broadcastHostState();
+                return this.currentState;
             }
 
             if (result.status === 'unavailable-id')
             {
-                // Code already taken on PeerJS server; retry with a new 3-digit code
                 continue;
             }
 
-            // Signaling unreachable (offline / blocked): gracefully fall back to local multi-tab room
+            // Offline fallback: local multi-tab room
             this.code = candidateCode;
             this.mode = 'local';
             this._bindHostLocalChannel();
-            const state = this.getState();
-            this._emit('update', state);
-            return state;
+            this._broadcastHostState();
+            return this.currentState;
         }
 
-        // If all random codes collided online, fall back to local mode with the last code
         this.code = lastCode || generateRoomCode();
         this.mode = 'local';
         this._bindHostLocalChannel();
-        const state = this.getState();
-        this._emit('update', state);
-        return state;
+        this._broadcastHostState();
+        return this.currentState;
     }
 
+    /**
+     * Player joins a live room (waiting OR ongoing).
+     */
     async joinRoom (rawCode, rawName)
     {
         const name = sanitizeName(rawName);
@@ -197,155 +179,178 @@ export class RoomManager
 
         this.leaveRoom(false);
 
-        const localPlayer = {
-            id: createPlayerId(),
-            name,
-            isHost: false
-        };
-
-        this.localPlayer = localPlayer;
-        this.isHost = false;
+        this.role = 'player';
         this.code = code;
+        this.localPlayerId = createId();
 
-        // 1) Fast path: check if a live room with this code exists in another browser tab
+        // 1) Fast local check via BroadcastChannel
         const localAck = await this._probeLocalRoom(code);
         if (localAck)
         {
-            if (localAck.status !== 'waiting')
-            {
-                this._resetState();
-                throw new Error(`Room ${code} has already launched its game.`);
-            }
-            return this._joinLocalRoom(code, localPlayer);
+            return this._joinLocalRoom(code, this.localPlayerId, name);
         }
 
-        // 2) Cross-device path: connect to host via PeerJS
-        return this._joinPeerRoom(code, localPlayer);
+        // 2) Cross-device P2P via PeerJS
+        return this._joinPeerRoom(code, this.localPlayerId, name);
+    }
+
+    // ---- Host-only controls ----
+
+    setTotalRounds (count)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setTotalRounds(count);
     }
 
     launchGame ()
     {
-        if (!this.isHost || this.status !== 'waiting')
+        if (this.role !== 'host' || !this.engine)
         {
             return false;
         }
+        return this.engine.startGame();
+    }
 
-        this.status = 'playing';
-        const message = {
-            type: 'GAME_START',
-            code: this.code,
-            players: this.players.map((p) => ({ ...p }))
-        };
+    togglePause ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.togglePause();
+    }
 
-        this._sendToAllGuests(message);
+    skipCurrentPhase ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.skipCurrentPhase();
+    }
 
-        const state = this.getState();
-        this._emit('update', state);
-        this._emit('gameStart', state);
+    nextRound ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.nextRound();
+    }
+
+    returnToLobby ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        this.engine.returnToLobby();
         return true;
     }
+
+    // ---- Player-only controls ----
+
+    submitGuess (price)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SUBMIT_GUESS',
+            code: this.code,
+            playerId: this.localPlayerId,
+            price
+        });
+    }
+
+    keepGuess ()
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'KEEP_GUESS',
+            code: this.code,
+            playerId: this.localPlayerId
+        });
+    }
+
+    // ---- Teardown ----
 
     leaveRoom (notify = true)
     {
         if (notify && this.code)
         {
-            if (this.isHost)
+            if (this.role === 'host')
             {
-                this._sendToAllGuests({
+                const closeMsg = {
                     type: 'ROOM_CLOSED',
                     code: this.code,
                     reason: 'The host closed the room.'
-                });
-            }
-            else if (this.localPlayer)
-            {
-                const leaveMsg = {
-                    type: 'LEAVE',
-                    code: this.code,
-                    playerId: this.localPlayer.id
                 };
-                if (this.hostConnection && this.hostConnection.open)
+                for (const conn of this.peerConnections.values())
                 {
-                    try
+                    if (conn && conn.open)
                     {
-                        this.hostConnection.send(leaveMsg);
-                    }
-                    catch (_)
-                    {
-                        // Ignore errors while tearing down
+                        try { conn.send(closeMsg); } catch (_) { /* ignore */ }
                     }
                 }
                 if (this.channel)
                 {
-                    try
-                    {
-                        this.channel.postMessage({
-                            type: 'LOCAL_LEAVE',
-                            code: this.code,
-                            playerId: this.localPlayer.id
-                        });
-                    }
-                    catch (_)
-                    {
-                        // Ignore errors while tearing down
-                    }
+                    try { this.channel.postMessage(closeMsg); } catch (_) { /* ignore */ }
                 }
             }
+            else if (this.localPlayerId)
+            {
+                this._sendToHost({
+                    type: 'LEAVE',
+                    code: this.code,
+                    playerId: this.localPlayerId
+                });
+            }
+        }
+
+        if (this.engine)
+        {
+            this.engine.destroy();
+            this.engine = null;
         }
 
         for (const conn of this.peerConnections.values())
         {
-            try
-            {
-                conn.close();
-            }
-            catch (_)
-            {
-                // Ignore
-            }
+            try { conn.close(); } catch (_) { /* ignore */ }
         }
         this.peerConnections.clear();
+        this.localPlayerIds.clear();
 
         if (this.hostConnection)
         {
-            try
-            {
-                this.hostConnection.close();
-            }
-            catch (_)
-            {
-                // Ignore
-            }
+            try { this.hostConnection.close(); } catch (_) { /* ignore */ }
             this.hostConnection = null;
         }
 
         if (this.peer)
         {
-            try
-            {
-                this.peer.destroy();
-            }
-            catch (_)
-            {
-                // Ignore
-            }
+            try { this.peer.destroy(); } catch (_) { /* ignore */ }
             this.peer = null;
         }
 
         if (this.channel)
         {
-            try
-            {
-                this.channel.close();
-            }
-            catch (_)
-            {
-                // Ignore
-            }
+            try { this.channel.close(); } catch (_) { /* ignore */ }
             this.channel = null;
         }
 
-        this._resetState();
+        this.code = null;
+        this.role = null;
+        this.mode = null;
+        this.localPlayerId = null;
+        this.currentState = null;
     }
 
     destroy ()
@@ -357,14 +362,115 @@ export class RoomManager
         }
     }
 
-    _resetState ()
+    // ---- Internal Host Logic ----
+
+    _meta ()
     {
-        this.code = null;
-        this.isHost = false;
-        this.mode = null;
-        this.status = 'idle';
-        this.localPlayer = null;
-        this.players = [];
+        return { code: this.code, mode: this.mode };
+    }
+
+    _broadcastHostState ()
+    {
+        if (this.role !== 'host' || !this.engine || !this.code)
+        {
+            return;
+        }
+
+        const meta = this._meta();
+        const hostView = this.engine.getHostView(meta);
+        this.currentState = hostView;
+        this._emit('state', hostView);
+
+        // Send tailored private state to every PeerJS player
+        for (const [playerId, conn] of this.peerConnections.entries())
+        {
+            if (conn && conn.open)
+            {
+                try
+                {
+                    conn.send({
+                        type: 'PLAYER_STATE',
+                        state: this.engine.getPlayerView(playerId, meta)
+                    });
+                }
+                catch (_)
+                {
+                    // Ignore transient write errors
+                }
+            }
+        }
+
+        // Send tailored private state to every BroadcastChannel local player
+        if (this.channel && this.localPlayerIds.size > 0)
+        {
+            for (const playerId of this.localPlayerIds)
+            {
+                try
+                {
+                    this.channel.postMessage({
+                        type: 'LOCAL_PLAYER_STATE',
+                        code: this.code,
+                        targetPlayerId: playerId,
+                        state: this.engine.getPlayerView(playerId, meta)
+                    });
+                }
+                catch (_)
+                {
+                    // Ignore
+                }
+            }
+        }
+    }
+
+    _handleReplacedPlayerSession (replacedPlayerId)
+    {
+        if (!replacedPlayerId)
+        {
+            return;
+        }
+
+        const oldConn = this.peerConnections.get(replacedPlayerId);
+        if (oldConn)
+        {
+            this.peerConnections.delete(replacedPlayerId);
+            try
+            {
+                if (oldConn.open)
+                {
+                    oldConn.send({
+                        type: 'ROOM_CLOSED',
+                        code: this.code,
+                        reason: 'Another device joined with your player name and inherited your session.'
+                    });
+                }
+                setTimeout(() => oldConn.close(), 120);
+            }
+            catch (_)
+            {
+                // Ignore
+            }
+        }
+
+        if (this.localPlayerIds.has(replacedPlayerId))
+        {
+            this.localPlayerIds.delete(replacedPlayerId);
+            if (this.channel)
+            {
+                try
+                {
+                    this.channel.postMessage({
+                        type: 'LOCAL_SESSION_REPLACED',
+                        code: this.code,
+                        targetPlayerId: replacedPlayerId,
+                        reason: 'Another tab joined with your player name and inherited your session.'
+                    });
+                }
+                catch (_)
+                {
+                    // Ignore
+                }
+            }
+        }
     }
 
     _tryRegisterHostPeer (code)
@@ -387,21 +493,11 @@ export class RoomManager
 
             const timer = setTimeout(() =>
             {
-                try
-                {
-                    peer.destroy();
-                }
-                catch (_)
-                {
-                    // Ignore
-                }
+                try { peer.destroy(); } catch (_) { /* ignore */ }
                 finish({ status: 'offline' });
             }, HOST_SIGNAL_TIMEOUT_MS);
 
-            peer.on('open', () =>
-            {
-                finish({ status: 'open', peer });
-            });
+            peer.on('open', () => finish({ status: 'open', peer }));
 
             peer.on('error', (err) =>
             {
@@ -409,14 +505,7 @@ export class RoomManager
                 {
                     return;
                 }
-                try
-                {
-                    peer.destroy();
-                }
-                catch (_)
-                {
-                    // Ignore
-                }
+                try { peer.destroy(); } catch (_) { /* ignore */ }
                 if (err && err.type === 'unavailable-id')
                 {
                     finish({ status: 'unavailable-id' });
@@ -437,23 +526,13 @@ export class RoomManager
 
             conn.on('data', (msg) =>
             {
-                if (!msg || typeof msg !== 'object')
+                if (!msg || typeof msg !== 'object' || !this.engine)
                 {
                     return;
                 }
 
                 if (msg.type === 'JOIN')
                 {
-                    if (this.status !== 'waiting')
-                    {
-                        conn.send({
-                            type: 'JOIN_ERROR',
-                            message: `Room ${this.code} has already launched its game.`
-                        });
-                        setTimeout(() => conn.close(), 150);
-                        return;
-                    }
-
                     const guestName = sanitizeName(msg.name);
                     if (!guestName)
                     {
@@ -461,35 +540,66 @@ export class RoomManager
                             type: 'JOIN_ERROR',
                             message: 'A player name is required to join.'
                         });
-                        setTimeout(() => conn.close(), 150);
+                        setTimeout(() => conn.close(), 120);
                         return;
                     }
 
-                    boundPlayerId = msg.playerId || createPlayerId();
+                    boundPlayerId = msg.playerId || createId();
                     this.peerConnections.set(boundPlayerId, conn);
-                    this._addPlayer({
-                        id: boundPlayerId,
-                        name: guestName,
-                        isHost: false
-                    });
+
+                    const joinResult = this.engine.addOrReclaimPlayer(boundPlayerId, guestName);
+                    if (joinResult && joinResult.replacedPlayerId)
+                    {
+                        this._handleReplacedPlayerSession(joinResult.replacedPlayerId);
+                    }
+
+                    // Send explicit confirmation including inheritance notice if applicable
+                    if (joinResult && joinResult.inherited)
+                    {
+                        try
+                        {
+                            conn.send({
+                                type: 'NOTICE',
+                                message: `Welcome back, ${guestName}! Inherited ${joinResult.inheritedPoints} pts.`
+                            });
+                        }
+                        catch (_)
+                        {
+                            // Ignore
+                        }
+                    }
+
+                    this._broadcastHostState();
+                }
+                else if (msg.type === 'SUBMIT_GUESS')
+                {
+                    this.engine.submitGuess(msg.playerId || boundPlayerId, msg.price);
+                }
+                else if (msg.type === 'KEEP_GUESS')
+                {
+                    this.engine.keepGuess(msg.playerId || boundPlayerId);
                 }
                 else if (msg.type === 'LEAVE')
                 {
-                    const targetId = msg.playerId || boundPlayerId;
-                    if (targetId)
+                    const pid = msg.playerId || boundPlayerId;
+                    if (pid)
                     {
-                        this.peerConnections.delete(targetId);
-                        this._removePlayer(targetId);
+                        this.peerConnections.delete(pid);
+                        this.engine.handlePlayerDisconnect(pid);
+                        boundPlayerId = null;
                     }
                 }
             });
 
             const handleDisconnect = () =>
             {
-                if (boundPlayerId)
+                if (boundPlayerId && this.peerConnections.get(boundPlayerId) === conn)
                 {
                     this.peerConnections.delete(boundPlayerId);
-                    this._removePlayer(boundPlayerId);
+                    if (this.engine)
+                    {
+                        this.engine.handlePlayerDisconnect(boundPlayerId);
+                    }
                     boundPlayerId = null;
                 }
             };
@@ -520,7 +630,7 @@ export class RoomManager
         this.channel.onmessage = (event) =>
         {
             const msg = event.data;
-            if (!msg || typeof msg !== 'object' || msg.code !== this.code)
+            if (!msg || typeof msg !== 'object' || msg.code !== this.code || !this.engine)
             {
                 return;
             }
@@ -531,42 +641,81 @@ export class RoomManager
                     type: 'LOCAL_PROBE_ACK',
                     code: this.code,
                     probeId: msg.probeId,
-                    status: this.status
+                    phase: this.engine.phase
                 });
             }
             else if (msg.type === 'LOCAL_JOIN')
             {
-                if (this.status !== 'waiting')
+                const guestName = sanitizeName(msg.name);
+                if (!guestName || !msg.playerId)
+                {
+                    return;
+                }
+
+                this.localPlayerIds.add(msg.playerId);
+                const joinResult = this.engine.addOrReclaimPlayer(msg.playerId, guestName);
+                if (joinResult && joinResult.replacedPlayerId)
+                {
+                    this._handleReplacedPlayerSession(joinResult.replacedPlayerId);
+                }
+
+                if (joinResult && joinResult.inherited)
                 {
                     this.channel.postMessage({
-                        type: 'LOCAL_JOIN_ERROR',
+                        type: 'LOCAL_NOTICE',
                         code: this.code,
                         targetPlayerId: msg.playerId,
-                        message: `Room ${this.code} has already launched its game.`
+                        message: `Welcome back, ${guestName}! Inherited ${joinResult.inheritedPoints} pts.`
                     });
-                    return;
                 }
 
-                const guestName = sanitizeName(msg.name);
-                if (!guestName)
-                {
-                    return;
-                }
-
-                this._addPlayer({
-                    id: msg.playerId,
-                    name: guestName,
-                    isHost: false
-                });
+                this._broadcastHostState();
             }
-            else if (msg.type === 'LOCAL_LEAVE')
+            else if (msg.type === 'SUBMIT_GUESS')
+            {
+                this.engine.submitGuess(msg.playerId, msg.price);
+            }
+            else if (msg.type === 'KEEP_GUESS')
+            {
+                this.engine.keepGuess(msg.playerId);
+            }
+            else if (msg.type === 'LEAVE')
             {
                 if (msg.playerId)
                 {
-                    this._removePlayer(msg.playerId);
+                    this.localPlayerIds.delete(msg.playerId);
+                    this.engine.handlePlayerDisconnect(msg.playerId);
                 }
             }
         };
+    }
+
+    // ---- Internal Guest Logic ----
+
+    _sendToHost (message)
+    {
+        if (this.mode === 'online' && this.hostConnection && this.hostConnection.open)
+        {
+            try
+            {
+                this.hostConnection.send(message);
+            }
+            catch (_)
+            {
+                // Ignore
+            }
+        }
+        else if (this.mode === 'local' && this.channel)
+        {
+            try
+            {
+                this.channel.postMessage(message);
+            }
+            catch (_)
+            {
+                // Ignore
+            }
+        }
     }
 
     _probeLocalRoom (code)
@@ -578,7 +727,7 @@ export class RoomManager
 
         return new Promise((resolve) =>
         {
-            const probeId = createPlayerId();
+            const probeId = createId();
             const probeChannel = new BroadcastChannel(LOCAL_CHANNEL_NAME);
             let done = false;
 
@@ -618,7 +767,7 @@ export class RoomManager
         });
     }
 
-    _joinLocalRoom (code, localPlayer)
+    _joinLocalRoom (code, playerId, name)
     {
         return new Promise((resolve, reject) =>
         {
@@ -645,39 +794,30 @@ export class RoomManager
                     return;
                 }
 
-                if (msg.type === 'LOCAL_JOIN_ERROR' && msg.targetPlayerId === localPlayer.id)
+                if (msg.type === 'LOCAL_PLAYER_STATE' && msg.targetPlayerId === playerId)
                 {
-                    clearTimeout(timer);
-                    this.leaveRoom(false);
-                    reject(new Error(msg.message || 'Unable to join room.'));
-                    return;
-                }
-
-                if (msg.type === 'ROOM_STATE')
-                {
-                    this.players = Array.isArray(msg.players) ? msg.players : [];
-                    this.status = msg.status || 'waiting';
-                    const state = this.getState();
-
-                    if (!joined && this.players.some((p) => p.id === localPlayer.id))
+                    this.currentState = msg.state;
+                    if (!joined)
                     {
                         joined = true;
                         clearTimeout(timer);
-                        this._emit('update', state);
-                        resolve(state);
+                        this._emit('state', msg.state);
+                        resolve(msg.state);
                     }
-                    else if (joined)
+                    else
                     {
-                        this._emit('update', state);
+                        this._emit('state', msg.state);
                     }
                 }
-                else if (msg.type === 'GAME_START' && joined)
+                else if (msg.type === 'LOCAL_NOTICE' && msg.targetPlayerId === playerId)
                 {
-                    this.players = Array.isArray(msg.players) ? msg.players : this.players;
-                    this.status = 'playing';
-                    const state = this.getState();
-                    this._emit('update', state);
-                    this._emit('gameStart', state);
+                    this._emit('notice', { message: msg.message });
+                }
+                else if (msg.type === 'LOCAL_SESSION_REPLACED' && msg.targetPlayerId === playerId && joined)
+                {
+                    const reason = msg.reason || 'Your session was taken over.';
+                    this.leaveRoom(false);
+                    this._emit('roomClosed', { reason });
                 }
                 else if (msg.type === 'ROOM_CLOSED' && joined)
                 {
@@ -690,13 +830,13 @@ export class RoomManager
             channel.postMessage({
                 type: 'LOCAL_JOIN',
                 code,
-                playerId: localPlayer.id,
-                name: localPlayer.name
+                playerId,
+                name
             });
         });
     }
 
-    _joinPeerRoom (code, localPlayer)
+    _joinPeerRoom (code, playerId, name)
     {
         return new Promise((resolve, reject) =>
         {
@@ -732,8 +872,8 @@ export class RoomManager
                 {
                     conn.send({
                         type: 'JOIN',
-                        playerId: localPlayer.id,
-                        name: localPlayer.name
+                        playerId,
+                        name
                     });
                 });
 
@@ -750,32 +890,27 @@ export class RoomManager
                         return;
                     }
 
-                    if (msg.type === 'ROOM_STATE')
+                    if (msg.type === 'NOTICE')
                     {
-                        this.players = Array.isArray(msg.players) ? msg.players : [];
-                        this.status = msg.status || 'waiting';
-                        const state = this.getState();
+                        this._emit('notice', { message: msg.message });
+                        return;
+                    }
 
+                    if (msg.type === 'PLAYER_STATE')
+                    {
+                        this.currentState = msg.state;
                         if (!settled)
                         {
                             settled = true;
                             joined = true;
                             clearTimeout(timer);
-                            this._emit('update', state);
-                            resolve(state);
+                            this._emit('state', msg.state);
+                            resolve(msg.state);
                         }
                         else
                         {
-                            this._emit('update', state);
+                            this._emit('state', msg.state);
                         }
-                    }
-                    else if (msg.type === 'GAME_START' && joined)
-                    {
-                        this.players = Array.isArray(msg.players) ? msg.players : this.players;
-                        this.status = 'playing';
-                        const state = this.getState();
-                        this._emit('update', state);
-                        this._emit('gameStart', state);
                     }
                     else if (msg.type === 'ROOM_CLOSED' && joined)
                     {
@@ -791,7 +926,7 @@ export class RoomManager
                     {
                         failJoin(`No live room found with code ${code}.`);
                     }
-                    else if (joined && this.status === 'waiting')
+                    else if (joined)
                     {
                         this.leaveRoom(false);
                         this._emit('roomClosed', { reason: 'Connection to the host was lost.' });
@@ -817,67 +952,5 @@ export class RoomManager
                 }
             });
         });
-    }
-
-    _addPlayer (player)
-    {
-        if (!this.players.some((p) => p.id === player.id))
-        {
-            this.players.push(player);
-        }
-        this._broadcastState();
-    }
-
-    _removePlayer (playerId)
-    {
-        const before = this.players.length;
-        this.players = this.players.filter((p) => p.id !== playerId);
-        if (this.players.length !== before)
-        {
-            this._broadcastState();
-        }
-    }
-
-    _broadcastState ()
-    {
-        const message = {
-            type: 'ROOM_STATE',
-            code: this.code,
-            status: this.status,
-            players: this.players.map((p) => ({ ...p }))
-        };
-
-        this._sendToAllGuests(message);
-        this._emit('update', this.getState());
-    }
-
-    _sendToAllGuests (message)
-    {
-        for (const conn of this.peerConnections.values())
-        {
-            if (conn && conn.open)
-            {
-                try
-                {
-                    conn.send(message);
-                }
-                catch (_)
-                {
-                    // Ignore broken peer sockets; close handler cleans them up
-                }
-            }
-        }
-
-        if (this.channel)
-        {
-            try
-            {
-                this.channel.postMessage(message);
-            }
-            catch (_)
-            {
-                // Ignore
-            }
-        }
     }
 }
