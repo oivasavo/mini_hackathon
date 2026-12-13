@@ -1,0 +1,172 @@
+/* Quiplash-style animated character avatars (6 cols x 8 rows aligned sprite sheet) */
+.qp-char {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    flex-shrink: 0;
+    transform-origin: 50% 92%;
+    will-change: transform;
+    user-select: none;
+}
+
+.qp-char--xs {
+    width: 28px;
+    height: 28px;
+}
+
+.qp-char--sm {
+    width: 38px;
+    height: 38px;
+}
+
+.qp-char--md {
+    width: 48px;
+    height: 48px;
+}
+
+.qp-char--lg {
+    width: 68px;
+    height: 68px;
+}
+
+.qp-char--xl {
+    width: 88px;
+    height: 88px;
+}
+
+.qp-sprite {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-repeat: no-repeat;
+    background-size: 600% 800%;
+    background-position-y: calc(var(--qp-row, 0) * 100% / 7);
+    background-position-x: 0%;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+}
+
+/* Pop-in entrance when joining a room */
+.qp-pop {
+    animation: qp-pop-in 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+@keyframes qp-pop-in {
+    0% {
+        transform: scale(0.1, 0.1);
+        opacity: 0;
+    }
+    55% {
+        transform: scale(1.16, 0.86);
+        opacity: 1;
+    }
+    78% {
+        transform: scale(0.93, 1.09) translateY(-4px);
+    }
+    100% {
+        transform: scale(1, 1) translateY(0);
+    }
+}
+
+/* IDLE: Quiplash bouncy squash-and-stretch + periodic blink-squish frame */
+.qp-mood-idle {
+    animation: qp-bounce-idle 1.9s ease-in-out var(--qp-delay, 0ms) infinite;
+}
+
+.qp-mood-idle .qp-sprite {
+    animation: qp-frames-idle 1.9s step-end var(--qp-delay, 0ms) infinite;
+}
+
+@keyframes qp-bounce-idle {
+    0%, 100% {
+        transform: translateY(0) scale(1, 1) rotate(-1.5deg);
+    }
+    25% {
+        transform: translateY(-3px) scale(0.96, 1.05) rotate(2deg);
+    }
+    52% {
+        transform: translateY(0) scale(1, 1) rotate(1.5deg);
+    }
+    68% {
+        transform: translateY(1px) scale(1.09, 0.90) rotate(-2deg);
+    }
+    82% {
+        transform: translateY(-4px) scale(0.95, 1.06) rotate(1deg);
+    }
+}
+
+@keyframes qp-frames-idle {
+    0%, 60%, 84%, 100% {
+        background-position-x: 0%;
+    }
+    61%, 83% {
+        background-position-x: 20%;
+    }
+}
+
+/* HAPPY / GUESSED / WINNER: Energetic Quiplash cheering hops & laughing frames */
+.qp-mood-happy {
+    animation: qp-bounce-happy 0.72s cubic-bezier(0.35, 0.05, 0.25, 1) var(--qp-delay, 0ms) infinite;
+}
+
+.qp-mood-happy .qp-sprite {
+    animation: qp-frames-happy 0.72s step-end var(--qp-delay, 0ms) infinite;
+}
+
+@keyframes qp-bounce-happy {
+    0%, 100% {
+        transform: translateY(1px) scale(1.12, 0.87) rotate(0deg);
+    }
+    28% {
+        transform: translateY(-9px) scale(0.92, 1.12) rotate(-5deg);
+    }
+    50% {
+        transform: translateY(1px) scale(1.10, 0.89) rotate(0deg);
+    }
+    78% {
+        transform: translateY(-8px) scale(0.93, 1.11) rotate(5deg);
+    }
+}
+
+@keyframes qp-frames-happy {
+    0%, 49% {
+        background-position-x: 40%;
+    }
+    50%, 99% {
+        background-position-x: 60%;
+    }
+}
+
+/* SAD / WORST ANSWER / ZERO PTS: Deflated worried Quiplash wobble */
+.qp-mood-sad {
+    animation: qp-bounce-sad 1.6s ease-in-out var(--qp-delay, 0ms) infinite;
+}
+
+.qp-mood-sad .qp-sprite {
+    animation: qp-frames-sad 1.6s step-end var(--qp-delay, 0ms) infinite;
+}
+
+@keyframes qp-bounce-sad {
+    0%, 100% {
+        transform: translateY(1px) scale(1.06, 0.92) rotate(-3deg);
+    }
+    50% {
+        transform: translateY(0) scale(0.98, 0.96) rotate(3deg);
+    }
+}
+
+@keyframes qp-frames-sad {
+    0%, 54% {
+        background-position-x: 80%;
+    }
+    55%, 100% {
+        background-position-x: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .qp-char,
+    .qp-sprite {
+        animation: none !important;
+    }
+}

@@ -1,4 +1,6 @@
 import './game.css';
+import './quiplash.css';
+import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
 
 const PLAYER_PHASE_TITLES = {
     part1: 'Text',
@@ -80,6 +82,22 @@ export class PlayerGameView
         const isResults = state.phase === 'round_results';
         const isGameOver = state.phase === 'game_over';
 
+        // Update player's live animated Quiplash mascot & mood without restarting animations
+        let myMood = 'idle';
+        if (isGuessing && me.hasGuessed)
+        {
+            myMood = 'happy';
+        }
+        else if (isResults && me.lastRoundResult)
+        {
+            myMood = me.lastRoundResult.pointsEarned > 0 ? 'happy' : 'sad';
+        }
+        else if (isGameOver)
+        {
+            myMood = me.totalPoints > 0 ? 'happy' : 'idle';
+        }
+        this._syncPlayerCharacter(me.characterId, myMood);
+
         this.els.activeView.classList.toggle('is-hidden', !(isGuessing || isCountdown));
         this.els.resultsView.classList.toggle('is-hidden', !isResults);
         this.els.gameOverView.classList.toggle('is-hidden', !isGameOver);
@@ -114,7 +132,10 @@ export class PlayerGameView
                         <span class="tori-brand-peli">Peli</span>
                     </div>
                     <div class="tori-header-nav">
-                        <span class="tori-nav-pill">
+                        <span class="tori-nav-pill tori-nav-pill--char">
+                            <span class="qp-char qp-char--xs qp-mood-idle" data-el="headerChar" style="--qp-row: 0;" aria-hidden="true">
+                                <span class="qp-sprite" style="background-image: url('${QUIPLASH_SPRITESHEET}');"></span>
+                            </span>
                             <span data-el="playerName">Player</span>
                             <strong>•</strong>
                             <strong data-el="playerPoints">0 pts</strong>
@@ -199,6 +220,11 @@ export class PlayerGameView
                     <!-- PERSONAL ROUND RESULTS (Own points & guesses ONLY) -->
                     <div class="tori-player-section is-hidden" data-el="resultsView">
                         <div class="tori-personal-reveal">
+                            <div class="tori-personal-avatar">
+                                <span class="qp-char qp-char--lg qp-mood-idle" data-el="resultsChar" style="--qp-row: 0;" aria-hidden="true">
+                                    <span class="qp-sprite" style="background-image: url('${QUIPLASH_SPRITESHEET}');"></span>
+                                </span>
+                            </div>
                             <span class="tori-personal-kicker" data-el="resRoundLabel">1/3</span>
                             <div class="tori-personal-actual">
                                 Price: <strong data-el="resActualPrice">0 €</strong>
@@ -224,6 +250,11 @@ export class PlayerGameView
                     <!-- PERSONAL GAME OVER (Own score & guesses ONLY) -->
                     <div class="tori-player-section is-hidden" data-el="gameOverView">
                         <div class="tori-personal-reveal">
+                            <div class="tori-personal-avatar">
+                                <span class="qp-char qp-char--xl qp-mood-happy" data-el="gameOverChar" style="--qp-row: 0;" aria-hidden="true">
+                                    <span class="qp-sprite" style="background-image: url('${QUIPLASH_SPRITESHEET}');"></span>
+                                </span>
+                            </div>
                             <span class="tori-personal-kicker">Final</span>
                             <div class="tori-personal-points-earned" data-el="finalMyPoints">0 pts</div>
                         </div>
@@ -249,6 +280,9 @@ export class PlayerGameView
     {
         const q = (s) => this.root.querySelector(s);
         this.els = {
+            headerChar: q('[data-el="headerChar"]'),
+            resultsChar: q('[data-el="resultsChar"]'),
+            gameOverChar: q('[data-el="gameOverChar"]'),
             playerName: q('[data-el="playerName"]'),
             playerPoints: q('[data-el="playerPoints"]'),
             leaveBtn: q('[data-el="leaveBtn"]'),
@@ -338,6 +372,29 @@ export class PlayerGameView
             this.els.priceInput.value = '';
             this.roomManager.submitGuess(Number.parseInt(raw, 10));
         });
+    }
+
+    _syncPlayerCharacter (characterId, mood)
+    {
+        const char = getCharacter(characterId);
+        const delayMs = -(char.row * 270);
+        const targets = [
+            { el: this.els.headerChar, size: 'xs' },
+            { el: this.els.resultsChar, size: 'lg' },
+            { el: this.els.gameOverChar, size: 'xl' }
+        ];
+
+        for (const { el, size } of targets)
+        {
+            if (!el) continue;
+            const expectedClass = `qp-char qp-char--${size} qp-mood-${mood}`;
+            if (el.className !== expectedClass)
+            {
+                el.className = expectedClass;
+            }
+            el.style.setProperty('--qp-row', String(char.row));
+            el.style.setProperty('--qp-delay', `${delayMs}ms`);
+        }
     }
 
     _startSmoothTimer (timeRemainingMs, phaseDurationMs, paused)

@@ -1,3 +1,5 @@
+import { getCharacterColor, renderQuiplashAvatarHtml } from '../data/characters';
+
 const PLAYER_PALETTE = [
     '#e6323b',
     '#2563eb',
@@ -131,7 +133,9 @@ export function renderRoundGuessGraph (container, roundSummary)
 
     results.forEach((row, index) =>
     {
-        const color = PLAYER_PALETTE[index % PLAYER_PALETTE.length];
+        const color = row.characterId
+            ? getCharacterColor(row.characterId)
+            : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
         const jitter = count > 1 ? ((index - (count - 1) / 2) * Math.min(11, 36 / count)) : 0;
 
         const pts = [];
@@ -166,10 +170,15 @@ export function renderRoundGuessGraph (container, roundSummary)
 
     const legendItems = results.map((row, index) =>
     {
-        const color = PLAYER_PALETTE[index % PLAYER_PALETTE.length];
+        const color = row.characterId
+            ? getCharacterColor(row.characterId)
+            : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
+        const mood = row.pointsEarned >= 100 ? 'happy' : (row.pointsEarned === 0 ? 'sad' : 'idle');
+        const avatarHtml = renderQuiplashAvatarHtml(row.characterId, { mood, size: 'xs' });
         const fmt = (v) => (v !== null && v !== undefined ? `${v}€` : '—');
         return `
             <div class="tori-chart-legend-item">
+                ${avatarHtml}
                 <span class="tori-legend-swatch" style="background: ${color};"></span>
                 <span class="tori-legend-name">${escapeHtml(row.name)}</span>
                 <span class="tori-legend-path">${fmt(row.part1)} → ${fmt(row.part2)} → ${fmt(row.part3)}</span>

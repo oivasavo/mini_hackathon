@@ -1,6 +1,8 @@
 import './lobby.css';
+import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
 import { ALL_CATEGORIES } from '../data/listings';
+import { createQuiplashAvatarElement } from '../data/characters';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 
@@ -16,6 +18,7 @@ export class LobbyUI
         this.currentView = 'home'; // 'home' | 'join' | 'waiting'
         this.busy = false;
         this.copyTimer = null;
+        this._seenLobbyPlayerIds = new Set();
 
         this._renderShell();
         this._cacheElements();
@@ -659,21 +662,27 @@ export class LobbyUI
             this.els.launchGameBtn.disabled = avail === 0;
         }
 
-        // Player list (Host is NEVER included)
+        // Player list (Host is NEVER included) — render animated Quiplash characters
         this.els.playerList.innerHTML = '';
         this.els.emptyPlayersMsg.classList.toggle('is-hidden', count > 0);
 
+        const currentIds = new Set();
         for (const player of players)
         {
+            currentIds.add(player.id);
+            const isNew = !this._seenLobbyPlayerIds.has(player.id);
+
             const li = document.createElement('li');
             li.className = 'tori-player-item';
 
             const main = document.createElement('div');
             main.className = 'tori-player-main';
 
-            const avatar = document.createElement('span');
-            avatar.className = 'tori-avatar';
-            avatar.textContent = (player.name.trim()[0] || '?').toUpperCase();
+            const avatar = createQuiplashAvatarElement(player.characterId, {
+                mood: 'idle',
+                size: 'md',
+                popIn: isNew
+            });
 
             const nameSpan = document.createElement('span');
             nameSpan.className = 'tori-player-name';
@@ -697,6 +706,7 @@ export class LobbyUI
             li.appendChild(badges);
             this.els.playerList.appendChild(li);
         }
+        this._seenLobbyPlayerIds = currentIds;
 
         // Launch Game button is strictly HOST ONLY
         this.els.hostControls.classList.toggle('is-hidden', !isHost);

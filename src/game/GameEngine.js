@@ -1,4 +1,5 @@
 import { ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings } from '../data/listings.js';
+import { pickCharacterForPlayer } from '../data/characters.js';
 import { calculateRoundScore } from './scoring.js';
 
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
@@ -131,6 +132,7 @@ export class GameEngine {
         const player = {
             id: playerId,
             name,
+            characterId: pickCharacterForPlayer(this.players),
             totalPoints: 0,
             connected: true,
             currentRound: createEmptyRoundGuesses(),
@@ -576,6 +578,7 @@ export class GameEngine {
             roundRows.push({
                 id: player.id,
                 name: player.name,
+                characterId: player.characterId,
                 connected: player.connected,
                 ...result,
                 totalPoints: player.totalPoints
@@ -608,6 +611,7 @@ export class GameEngine {
                 const diff = Math.abs(entry.finalGuess - entry.actualPrice);
                 const candidate = {
                     playerName: player.name,
+                    characterId: player.characterId,
                     roundNumber: entry.roundNumber,
                     headline: entry.headline,
                     guess: entry.finalGuess,
@@ -714,6 +718,7 @@ export class GameEngine {
                 rank: index + 1,
                 id: p.id,
                 name: p.name,
+                characterId: p.characterId,
                 totalPoints: p.totalPoints,
                 connected: p.connected,
                 hasGuessed: this._hasGuessedCurrentPart(p),
@@ -773,13 +778,14 @@ export class GameEngine {
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
             listing: this._getVisibleListing(),
             lobbyPlayers: isWaiting
-                ? this.players.map((p) => ({ id: p.id, name: p.name }))
+                ? this.players.map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }))
                 : null,
             playerCount: isWaiting ? this.players.length : null,
             me: player
                 ? {
                     id: player.id,
                     name: player.name,
+                    characterId: player.characterId,
                     totalPoints: player.totalPoints,
                     currentRound: { ...player.currentRound },
                     hasGuessed: this._hasGuessedCurrentPart(player),
