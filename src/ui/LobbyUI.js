@@ -1,7 +1,7 @@
 import './lobby.css';
 import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
-import { ALL_CATEGORIES } from '../data/listings';
+import { ALL_CATEGORIES } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
