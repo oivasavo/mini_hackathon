@@ -636,18 +636,26 @@ export class PlayerGameView
         this.els.resPointsEarned.textContent = `+${res.pointsEarned} pts`;
 
         const fmt = (v) => (v !== null && v !== undefined ? `${v} €` : '—');
+        const fmtPts = (pts) => (Number.isFinite(pts) ? pts : 0);
+        const p1Pts = fmtPts(res.part1Points);
+        const p2Pts = fmtPts(res.part2Points);
+        const p3Pts = fmtPts(res.part3Points);
+
         this.els.ownGuessesGrid.innerHTML = `
             <div class="tori-own-guess-cell">
                 <span class="tori-own-guess-label">Text</span>
                 <strong class="tori-own-guess-val">${fmt(res.part1)}</strong>
+                <span class="tori-own-guess-pts ${p1Pts > 0 ? '' : 'is-zero'}">+${p1Pts} pts</span>
             </div>
             <div class="tori-own-guess-cell">
                 <span class="tori-own-guess-label">Image</span>
                 <strong class="tori-own-guess-val">${fmt(res.part2)}${res.keptPart2 ? ' <em>1.5×</em>' : ''}</strong>
+                <span class="tori-own-guess-pts ${p2Pts > 0 ? '' : 'is-zero'}">+${p2Pts} pts</span>
             </div>
             <div class="tori-own-guess-cell">
                 <span class="tori-own-guess-label">Description</span>
                 <strong class="tori-own-guess-val">${fmt(res.part3)}${res.keptPart3 ? ' <em>1.5×</em>' : ''}</strong>
+                <span class="tori-own-guess-pts ${p3Pts > 0 ? '' : 'is-zero'}">+${p3Pts} pts</span>
             </div>
         `;
     }
