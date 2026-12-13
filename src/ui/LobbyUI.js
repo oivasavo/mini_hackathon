@@ -181,13 +181,13 @@ export class LobbyUI
                             <div class="tori-room-ticket">
                                 <div class="tori-room-ticket-meta">
                                     <div class="tori-ticket-top-row">
-                                        <span class="tori-room-ticket-label">Room Code</span>
+                                        <span class="tori-room-ticket-label">Room</span>
                                         <span class="tori-ticket-host-pill is-hidden" data-el="hostTicketBadge">host</span>
                                     </div>
                                     <span class="tori-room-code" data-el="roomCodeDisplay">---</span>
                                     <span class="tori-room-mode">
                                         <span class="tori-mode-dot" data-el="roomModeDot"></span>
-                                        <span data-el="roomModeText">Live room</span>
+                                        <span data-el="roomModeText">Live</span>
                                     </span>
                                 </div>
                                 <button type="button" class="tori-copy-btn" data-el="copyCodeBtn">
@@ -196,15 +196,14 @@ export class LobbyUI
                             </div>
 
                             <!-- Host-only Round Selector (3, 5, 10) -->
-                            <div class="tori-rounds-box is-hidden" style="margin-top: 16px;" data-el="hostRoundsBox">
+                            <div class="tori-rounds-box is-hidden" style="margin-top: 14px;" data-el="hostRoundsBox">
                                 <div class="tori-rounds-head">
-                                    <span class="tori-rounds-label">Number of rounds</span>
-                                    <span class="tori-rounds-hint">Host setting</span>
+                                    <span class="tori-rounds-label">Rounds</span>
                                 </div>
                                 <div class="tori-rounds-grid" data-el="roundsButtons">
                                     ${ALLOWED_ROUND_COUNTS.map((n) => `
                                         <button type="button" class="tori-round-pill" data-round-count="${n}">
-                                            ${n} Rounds
+                                            ${n}
                                         </button>
                                     `).join('')}
                                 </div>
@@ -212,35 +211,32 @@ export class LobbyUI
 
                             <!-- Guest read-only rounds summary -->
                             <div class="tori-guest-meta is-hidden" style="margin-top: 14px;" data-el="guestRoundsInfo">
-                                Match length: <strong data-el="guestRoundsValue">5 rounds</strong>
+                                <strong data-el="guestRoundsValue">5 rounds</strong>
                             </div>
 
                             <!-- Player List (Host is NOT included) -->
-                            <div class="tori-players-box" style="margin-top: 16px;">
+                            <div class="tori-players-box" style="margin-top: 14px;">
                                 <div class="tori-players-header">
-                                    <h2 class="tori-players-title">Joined Players</h2>
-                                    <span class="tori-player-count" data-el="playerCountBadge">0 players</span>
+                                    <h2 class="tori-players-title">Players</h2>
+                                    <span class="tori-player-count" data-el="playerCountBadge">0</span>
                                 </div>
                                 <ul class="tori-player-list" data-el="playerList"></ul>
                                 <div class="tori-empty-players is-hidden" data-el="emptyPlayersMsg">
-                                    No players have joined yet. Share the 3-digit room code above!
+                                    Waiting for players...
                                 </div>
                             </div>
 
                             <!-- Host-only Launch Game button -->
-                            <div class="tori-actions tori-actions--stack is-hidden" style="margin-top: 16px;" data-el="hostControls">
+                            <div class="tori-actions tori-actions--stack is-hidden" style="margin-top: 14px;" data-el="hostControls">
                                 <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="launchGameBtn">
                                     Launch Game
                                 </button>
-                                <p class="tori-helper" style="text-align: center;" data-el="hostLaunchHint">
-                                    Host screen shows listings, live guesses, graphs &amp; scoreboard (host does not play).
-                                </p>
                             </div>
 
-                            <!-- Guest Waiting Indicator -->
-                            <div class="tori-waiting-banner is-hidden" style="margin-top: 16px;" data-el="guestWaitingBanner">
+                            <!-- Guest-only Waiting Indicator -->
+                            <div class="tori-waiting-banner is-hidden" style="margin-top: 14px;" data-el="guestWaitingBanner">
                                 <span class="tori-pulse-dot" aria-hidden="true"></span>
-                                <span>Waiting for host to launch the game...</span>
+                                <span>Waiting for host</span>
                             </div>
 
                             <div class="tori-actions tori-actions--stack" style="margin-top: 10px;">
