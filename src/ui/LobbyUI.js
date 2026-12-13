@@ -3,6 +3,7 @@ import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
 import { ALL_CATEGORIES } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
+import { soundFX } from '../audio/SoundFX';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 
@@ -667,10 +668,19 @@ export class LobbyUI
         this.els.emptyPlayersMsg.classList.toggle('is-hidden', count > 0);
 
         const currentIds = new Set();
+        let anyNewJoined = false;
         for (const player of players)
         {
             currentIds.add(player.id);
             const isNew = !this._seenLobbyPlayerIds.has(player.id);
+            if (isNew && this._seenLobbyPlayerIds.size > 0)
+            {
+                anyNewJoined = true;
+            }
+            else if (isNew && isHost)
+            {
+                anyNewJoined = true;
+            }
 
             const li = document.createElement('li');
             li.className = 'tori-player-item';
@@ -707,6 +717,10 @@ export class LobbyUI
             this.els.playerList.appendChild(li);
         }
         this._seenLobbyPlayerIds = currentIds;
+        if (anyNewJoined)
+        {
+            soundFX.playJoin();
+        }
 
         // Launch Game button is strictly HOST ONLY
         this.els.hostControls.classList.toggle('is-hidden', !isHost);

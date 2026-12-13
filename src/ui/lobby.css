@@ -536,8 +536,8 @@
     padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    max-height: 260px;
+    gap: 8px;
+    max-height: 360px;
     overflow-y: auto;
 }
 
@@ -545,37 +545,29 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
+    gap: 12px;
+    padding: 8px 14px;
     background: var(--tori-white);
     border: 1px solid #f0dfe1;
-    border-radius: 10px;
+    border-radius: 12px;
 }
 
 .tori-player-main {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    align-items: flex-end;
+    gap: 14px;
     min-width: 0;
 }
 
-.tori-avatar {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: var(--tori-red);
-    color: var(--tori-white);
-    font-size: 15px;
-    font-weight: 900;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
+.tori-player-main .qp-char {
+    margin-top: -16px;
 }
 
 .tori-player-name {
-    font-size: 15px;
-    font-weight: 700;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.2;
+    padding-bottom: 12px;
     color: var(--tori-ink);
     overflow: hidden;
     text-overflow: ellipsis;

@@ -5,9 +5,9 @@ import { calculateRoundScore } from './scoring.js';
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
 
 export const PHASE_DURATIONS_SEC = {
-    part1: 15,
+    part1: 20,
     part2: 20,
-    part3: 45,
+    part3: 20,
     roundStartCountdown: 2,
     betweenHintsCountdown: 1
 };
@@ -162,7 +162,9 @@ export class GameEngine {
         }
         else {
             this.players[idx].connected = false;
-            this._checkAllGuessedJumpToThree();
+            if (this._checkAllGuessedEndPart()) {
+                return;
+            }
         }
 
         this._notify();
@@ -331,8 +333,9 @@ export class GameEngine {
             cr.keptPart3 = prev !== null && parsed === prev;
         }
 
-        this._checkAllGuessedJumpToThree();
-        this._notify();
+        if (!this._checkAllGuessedEndPart()) {
+            this._notify();
+        }
         return true;
     }
 
@@ -356,8 +359,9 @@ export class GameEngine {
             cr.part2 = cr.part1;
             cr.part2Submitted = true;
             cr.keptPart2 = true;
-            this._checkAllGuessedJumpToThree();
-            this._notify();
+            if (!this._checkAllGuessedEndPart()) {
+                this._notify();
+            }
             return true;
         }
 
@@ -369,8 +373,9 @@ export class GameEngine {
             cr.part3 = prev;
             cr.part3Submitted = true;
             cr.keptPart3 = true;
-            this._checkAllGuessedJumpToThree();
-            this._notify();
+            if (!this._checkAllGuessedEndPart()) {
+                this._notify();
+            }
             return true;
         }
 
@@ -401,22 +406,22 @@ export class GameEngine {
         return this._isGuessingPhase() || this.phase === 'countdown';
     }
 
-    _checkAllGuessedJumpToThree() {
+    _checkAllGuessedEndPart() {
         if (!this._isGuessingPhase() || this.paused) {
-            return;
+            return false;
         }
 
         const connected = this.players.filter((p) => p.connected);
         if (connected.length === 0) {
-            return;
+            return false;
         }
 
         const allGuessed = connected.every((p) => this._hasGuessedCurrentPart(p));
-        if (allGuessed && this.timeRemainingMs > 3000) {
-            this.timeRemainingMs = 3000;
-            this._lastBroadcastSec = 3;
-            this._lastTickAt = Date.now();
+        if (allGuessed) {
+            this._advanceFromTimedPhase();
+            return true;
         }
+        return false;
     }
 
     _clearAllDrafts() {

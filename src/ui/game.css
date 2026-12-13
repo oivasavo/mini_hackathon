@@ -341,11 +341,37 @@
     margin-bottom: 12px;
 }
 
+.tori-phase-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
 .tori-phase-kicker {
     display: inline-block;
-    font-size: 18px;
+    font-size: 20px;
     font-weight: 900;
     color: var(--tori-red);
+}
+
+.tori-max-pts-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--tori-red-soft);
+    border: 1.5px solid var(--tori-red-tint);
+    color: var(--tori-red-dark);
+    font-size: 13px;
+    font-weight: 800;
+}
+
+.tori-player-max-pts {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--tori-muted);
+    margin-top: 2px;
 }
 
 .tori-phase-sub {
@@ -432,11 +458,24 @@
 }
 
 .tori-countdown-label {
-    font-size: 24px;
+    font-size: 28px;
     font-weight: 900;
     color: var(--tori-muted);
     text-transform: uppercase;
     letter-spacing: 0.08em;
+}
+
+.tori-countdown-label--hero {
+    font-size: 92px;
+    line-height: 1.05;
+    color: var(--tori-red);
+    text-transform: none;
+    letter-spacing: -0.02em;
+    animation: qp-pop-in 0.35s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.tori-countdown-overlay--sm .tori-countdown-label--hero {
+    font-size: 54px;
 }
 
 .tori-countdown-num {
@@ -966,13 +1005,26 @@
     white-space: nowrap;
 }
 
-/* Game Over Podium */
-.tori-gameover-card {
-    max-width: 780px;
+/* Game Over: Scoreboard Left + Separate Best/Worst Answer Boxes Right */
+.tori-gameover-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+    gap: 20px;
+    align-items: start;
+    max-width: 1280px;
     margin: 0 auto;
+}
+
+.tori-gameover-card {
     display: flex;
     flex-direction: column;
     gap: 20px;
+}
+
+.tori-gameover-side {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
 }
 
 .tori-gameover-banner {
@@ -1021,78 +1073,83 @@
 }
 
 .tori-podium-name {
-    font-size: 17px;
+    font-size: 19px;
     font-weight: 900;
 }
 
 .tori-podium-pts {
-    font-size: 15px;
+    font-size: 17px;
     font-weight: 800;
     color: var(--tori-red-dark);
 }
 
-/* Best & Worst Final Answer Highlights */
-.tori-highlights-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
-}
-
-.tori-highlight-card {
-    border-radius: 14px;
-    padding: 14px 16px;
+/* Standalone Best & Worst Final Answer Boxes */
+.tori-highlight-panel {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    padding: 24px 22px;
 }
 
-.tori-highlight-card--best {
+.tori-highlight-panel--best {
     background: #ecfdf5;
-    border: 2px solid #86efac;
+    border: 3px solid #4ade80;
 }
 
-.tori-highlight-card--worst {
+.tori-highlight-panel--worst {
     background: #fff1f2;
-    border: 2px solid #fda4af;
+    border: 3px solid #fb7185;
 }
 
 .tori-highlight-tag {
-    font-size: 12px;
+    font-size: 20px;
     font-weight: 900;
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
 
-.tori-highlight-card--best .tori-highlight-tag {
+.tori-highlight-panel--best .tori-highlight-tag {
     color: #15803d;
 }
 
-.tori-highlight-card--worst .tori-highlight-tag {
+.tori-highlight-panel--worst .tori-highlight-tag {
     color: #be123c;
 }
 
+.tori-highlight-hero {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+
 .tori-highlight-player {
-    font-size: 20px;
+    font-size: 34px;
     font-weight: 900;
     color: var(--tori-ink);
+    line-height: 1.1;
 }
 
-.tori-highlight-stat {
-    font-size: 15px;
+.tori-highlight-big-stat {
+    font-size: 36px;
+    font-weight: 900;
     color: var(--tori-ink);
+    line-height: 1.1;
 }
 
-.tori-highlight-stat span {
-    color: var(--tori-muted);
+.tori-highlight-actual {
+    font-size: 24px;
     font-weight: 700;
+    color: var(--tori-muted);
+    margin-left: 6px;
 }
 
-.tori-highlight-item {
-    font-size: 12px;
+.tori-highlight-off {
+    font-size: 22px;
+    font-weight: 800;
     color: var(--tori-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .tori-gameover-actions {
@@ -1453,7 +1510,20 @@
 .tori-td-player-cell {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+}
+
+.tori-td-player-cell .qp-char,
+.tori-rank-item .qp-char {
+    margin-top: -12px;
+}
+
+.tori-nav-pill--char {
+    padding: 2px 12px 2px 6px;
+}
+
+.tori-nav-pill--char .qp-char {
+    margin-top: -8px;
 }
 
 .tori-podium-avatar {
@@ -1522,7 +1592,8 @@
 
 @media (max-width: 920px) {
     .tori-host-grid,
-    .tori-results-screen {
+    .tori-results-screen,
+    .tori-gameover-grid {
         grid-template-columns: 1fr;
         min-height: auto;
     }

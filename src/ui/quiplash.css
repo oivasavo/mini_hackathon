@@ -11,28 +11,28 @@
 }
 
 .qp-char--xs {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
 }
 
 .qp-char--sm {
-    width: 38px;
-    height: 38px;
+    width: 64px;
+    height: 64px;
 }
 
 .qp-char--md {
-    width: 48px;
-    height: 48px;
+    width: 84px;
+    height: 84px;
 }
 
 .qp-char--lg {
-    width: 68px;
-    height: 68px;
+    width: 112px;
+    height: 112px;
 }
 
 .qp-char--xl {
-    width: 88px;
-    height: 88px;
+    width: 144px;
+    height: 144px;
 }
 
 .qp-sprite {
