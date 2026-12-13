@@ -8,8 +8,9 @@ export const PHASE_DURATIONS_SEC = {
     part1: 20,
     part2: 20,
     part3: 20,
-    roundStartCountdown: 2,
-    betweenHintsCountdown: 1
+    roundStartCountdown: 1,
+    betweenHintsCountdown: 1,
+    roundResultsAutoNext: 10
 };
 
 function createEmptyRoundGuesses() {
@@ -403,7 +404,7 @@ export class GameEngine {
     }
 
     _isTimedPhase() {
-        return this._isGuessingPhase() || this.phase === 'countdown';
+        return this._isGuessingPhase() || this.phase === 'countdown' || this.phase === 'round_results';
     }
 
     _checkAllGuessedEndPart() {
@@ -520,6 +521,11 @@ export class GameEngine {
             return;
         }
 
+        if (this.phase === 'round_results') {
+            this.nextRound();
+            return;
+        }
+
         if (this.phase === 'part3') {
             for (const player of this.players) {
                 const cr = player.currentRound;
@@ -546,7 +552,13 @@ export class GameEngine {
         this.phase = 'round_results';
         this.nextPhase = null;
         this.paused = false;
-        this.timeRemainingMs = 0;
+
+        const autoNextSec = PHASE_DURATIONS_SEC.roundResultsAutoNext;
+        this.phaseDurationMs = autoNextSec * 1000;
+        this.timeRemainingMs = this.phaseDurationMs;
+        this._lastTickAt = Date.now();
+        this._lastBroadcastSec = autoNextSec;
+        this._tickInterval = setInterval(() => this._tick(), 100);
 
         const listing = this.getCurrentListing();
         const actualPrice = listing ? listing.price : 0;

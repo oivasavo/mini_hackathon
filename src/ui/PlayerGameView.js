@@ -259,7 +259,7 @@ export class PlayerGameView
 
                         <div class="tori-waiting-banner">
                             <span class="tori-pulse-dot" aria-hidden="true"></span>
-                            <span>Waiting for next round</span>
+                            <span data-el="resWaitingText">Waiting for next round</span>
                         </div>
                     </div>
 
@@ -338,6 +338,7 @@ export class PlayerGameView
             resPointsEarned: q('[data-el="resPointsEarned"]'),
             ownGuessesGrid: q('[data-el="ownGuessesGrid"]'),
             resTotalPoints: q('[data-el="resTotalPoints"]'),
+            resWaitingText: q('[data-el="resWaitingText"]'),
 
             gameOverView: q('[data-el="gameOverView"]'),
             finalMyPoints: q('[data-el="finalMyPoints"]'),
@@ -474,12 +475,12 @@ export class PlayerGameView
 
             if (state.nextPhase === 'part1')
             {
+                // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
                 this.els.countdownLabel.textContent = 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
-                this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
-                this.els.countdownNum.classList.remove('is-hidden');
+                this.els.countdownNum.classList.add('is-hidden');
             }
             else
             {
@@ -580,6 +581,11 @@ export class PlayerGameView
         const res = me.lastRoundResult;
         this.els.resRoundLabel.textContent = `${state.currentRound}/${state.totalRounds}`;
         this.els.resTotalPoints.textContent = `${me.totalPoints} pts`;
+
+        const autoSec = Math.max(0, state.timeRemainingSec ?? 0);
+        this.els.resWaitingText.textContent = state.paused
+            ? 'Waiting for next round (Paused)'
+            : `Waiting for next round (${autoSec}s)`;
 
         if (!res)
         {

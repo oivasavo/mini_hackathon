@@ -1,12 +1,12 @@
-/* Shared Game Shell (Host & Player) */
+/* Shared Game Shell (Host & Player) — locked to viewport height with zero page scroll */
 .tori-game-shell {
     position: fixed;
     inset: 0;
     z-index: 25;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow: hidden;
     background:
         radial-gradient(circle at top right, rgba(255, 118, 125, 0.3), transparent 45%),
         linear-gradient(165deg, var(--tori-red) 0%, #d42630 52%, var(--tori-red-dark) 100%);
@@ -268,18 +268,41 @@
 /* Host Main Layout */
 .tori-host-main {
     flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: 1400px;
     margin: 0 auto;
-    padding: 20px 20px 36px;
+    padding: 12px 18px 16px;
     box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .tori-host-grid {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
-    gap: 20px;
-    align-items: start;
+    gap: 16px;
+    align-items: stretch;
+    overflow: hidden;
+}
+
+.tori-listing-panel,
+.tori-sidebar-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.tori-listing-panel [data-el="activeListingWrap"] {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .tori-host-grid.is-hidden,
@@ -534,9 +557,14 @@
 
 /* Host Listing Showcase Card */
 .tori-listing-card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border: 1.5px solid var(--tori-border);
     border-radius: 14px;
-    padding: 18px 20px;
+    padding: 14px 18px;
     background: #fffdfd;
 }
 
@@ -544,7 +572,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+    flex-shrink: 0;
 }
 
 .tori-cat-tag {
@@ -563,25 +592,33 @@
 }
 
 .tori-listing-headline {
-    margin: 0 0 14px;
-    font-size: 26px;
+    margin: 0 0 10px;
+    font-size: clamp(19px, 2.2vw, 25px);
     font-weight: 900;
     line-height: 1.2;
     color: var(--tori-ink);
+    flex-shrink: 0;
 }
 
 .tori-listing-media {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     border-radius: 12px;
     overflow: hidden;
     background: #fff5f5;
     border: 1px solid var(--tori-red-tint);
-    margin-bottom: 14px;
+    margin-bottom: 10px;
 }
 
 .tori-listing-img {
     display: block;
-    width: 100%;
-    max-height: 330px;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
     object-fit: contain;
     background: #fff5f5;
 }
@@ -607,8 +644,11 @@
 }
 
 .tori-listing-desc-box {
+    flex: 0 1 auto;
+    max-height: 34%;
+    overflow-y: auto;
     border-top: 1px solid #f0dfe1;
-    padding-top: 12px;
+    padding-top: 10px;
 }
 
 .tori-desc-label {
@@ -663,7 +703,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-height: 540px;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
 }
 
@@ -739,19 +780,23 @@
 
 /* Host Round Results: Single-Screen Layout (Price+Graph Left, Narrow Ranking Right) */
 .tori-results-screen {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 310px;
-    gap: 16px;
+    gap: 14px;
     align-items: stretch;
-    min-height: calc(100dvh - 104px);
+    overflow: hidden;
 }
 
 .tori-results-left {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px 20px;
+    gap: 10px;
+    padding: 14px 18px;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .tori-results-top-row {
@@ -831,29 +876,42 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     min-height: 0;
+    overflow: hidden;
+}
+
+.tori-results-graph-area .tori-chart-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
 }
 
 .tori-results-graph-area .tori-chart-svg {
-    max-height: calc(100dvh - 300px);
-    width: 100%;
+    max-height: 100%;
+    max-width: 100%;
+    width: auto;
     height: auto;
+    min-width: 0;
 }
 
 .tori-results-right {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 14px;
-    padding: 16px;
+    gap: 12px;
+    padding: 14px;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .tori-results-rank-scroll {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    max-height: calc(100dvh - 210px);
 }
 
 .tori-results-next-btn {
@@ -894,20 +952,23 @@
 }
 
 .tori-chart-legend {
-    margin-top: 16px;
+    margin-top: 8px;
+    flex-shrink: 0;
+    max-height: 112px;
+    overflow-y: auto;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 6px;
 }
 
 .tori-chart-legend-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    font-size: 17px;
-    padding: 10px 14px;
-    border-radius: 10px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    font-size: 14px;
+    padding: 5px 10px;
+    border-radius: 8px;
     background: #fffafa;
     border: 1.5px solid #f0dfe1;
 }
@@ -1017,62 +1078,83 @@
     white-space: nowrap;
 }
 
-/* Game Over: Scoreboard Left + Separate Best/Worst Answer Boxes Right */
+/* Game Over: Scoreboard Left + Separate Best/Worst Answer Boxes Right — fits 100dvh */
+.tori-gameover-layout {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
 .tori-gameover-grid {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
-    gap: 20px;
-    align-items: start;
-    max-width: 1280px;
+    gap: 16px;
+    align-items: stretch;
+    max-width: 1320px;
     margin: 0 auto;
+    overflow: hidden;
 }
 
 .tori-gameover-card {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 12px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 16px 20px;
+}
+
+.tori-gameover-card .tori-score-table-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .tori-gameover-side {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: 14px;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .tori-gameover-banner {
     text-align: center;
-}
-
-.tori-gameover-kicker {
-    display: inline-block;
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--tori-red);
+    flex-shrink: 0;
 }
 
 .tori-gameover-banner h1 {
-    margin: 6px 0 0;
-    font-size: 32px;
+    margin: 0;
+    font-size: 26px;
     font-weight: 900;
 }
 
 .tori-podium {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    flex-shrink: 0;
 }
 
 .tori-podium-card {
     background: var(--tori-red-soft);
     border: 2px solid var(--tori-red-tint);
     border-radius: 14px;
-    padding: 16px;
+    padding: 10px 12px;
     text-align: center;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
+}
+
+.tori-podium-card .qp-char--xl {
+    width: 108px;
+    height: 108px;
 }
 
 .tori-podium-card--1 {
@@ -1081,16 +1163,16 @@
 }
 
 .tori-podium-medal {
-    font-size: 32px;
+    font-size: 26px;
 }
 
 .tori-podium-name {
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 900;
 }
 
 .tori-podium-pts {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 800;
     color: var(--tori-red-dark);
 }
@@ -1100,9 +1182,17 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     text-align: center;
-    gap: 10px;
-    padding: 24px 22px;
+    gap: 6px;
+    padding: 14px 18px;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.tori-highlight-panel .qp-char--lg {
+    width: 82px;
+    height: 82px;
 }
 
 .tori-highlight-panel--best {
@@ -1116,7 +1206,7 @@
 }
 
 .tori-highlight-tag {
-    font-size: 20px;
+    font-size: 17px;
     font-weight: 900;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -1134,25 +1224,25 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
 }
 
 .tori-highlight-thumb {
-    width: 78px;
-    height: 58px;
+    width: 66px;
+    height: 48px;
     object-fit: cover;
-    border-radius: 10px;
+    border-radius: 8px;
     border: 2px solid rgba(0, 0, 0, 0.08);
     flex-shrink: 0;
     background: #ffffff;
 }
 
 .tori-highlight-title {
-    font-size: 17px;
+    font-size: 15px;
     font-weight: 700;
     color: var(--tori-muted);
-    line-height: 1.25;
+    line-height: 1.2;
     text-align: left;
     min-width: 0;
     overflow: hidden;
@@ -1166,32 +1256,32 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 12px;
 }
 
 .tori-highlight-player {
-    font-size: 34px;
+    font-size: 28px;
     font-weight: 900;
     color: var(--tori-ink);
     line-height: 1.1;
 }
 
 .tori-highlight-big-stat {
-    font-size: 36px;
+    font-size: 30px;
     font-weight: 900;
     color: var(--tori-ink);
-    line-height: 1.1;
+    line-height: 1.05;
 }
 
 .tori-highlight-actual {
-    font-size: 24px;
+    font-size: 20px;
     font-weight: 700;
     color: var(--tori-muted);
-    margin-left: 6px;
+    margin-left: 5px;
 }
 
 .tori-highlight-off {
-    font-size: 22px;
+    font-size: 18px;
     font-weight: 800;
     color: var(--tori-muted);
 }
@@ -1200,25 +1290,50 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+    flex-shrink: 0;
+    margin-top: auto;
 }
 
-/* Player Mobile-First Screen */
+/* Player Mobile-First Screen — fits 100dvh without page scrolling */
 .tori-player-main {
     flex: 1;
+    min-height: 0;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
-    padding: 18px 14px 36px;
+    padding: 10px 12px 14px;
+    overflow: hidden;
+    box-sizing: border-box;
 }
 
 .tori-player-card {
     width: 100%;
     max-width: 520px;
+    max-height: 100%;
     background: var(--tori-white);
     border-radius: 16px;
     box-shadow: var(--tori-shadow);
-    padding: 20px;
+    padding: 14px 16px;
     box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.tori-player-section {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.tori-player-section [data-el="guessingBody"] {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .tori-player-section.is-hidden {
@@ -1262,29 +1377,34 @@
 }
 
 .tori-player-clue {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
     background: #fffafa;
     border: 1.5px solid var(--tori-red-tint);
     border-radius: 12px;
-    padding: 14px;
-    margin-bottom: 16px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
 }
 
 .tori-player-clue-headline {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 800;
     color: var(--tori-ink);
-    line-height: 1.3;
+    line-height: 1.25;
+    flex-shrink: 0;
 }
 
 .tori-player-clue-img {
     width: 100%;
-    max-height: 210px;
+    max-height: 24dvh;
     object-fit: contain;
     border-radius: 8px;
     background: #fff5f5;
+    flex-shrink: 0;
 }
 
 .tori-player-clue-img.is-hidden {
@@ -1415,9 +1535,20 @@
     background: linear-gradient(135deg, var(--tori-red), var(--tori-red-dark));
     color: #ffffff;
     border-radius: 14px;
-    padding: 18px;
+    padding: 12px 14px;
     text-align: center;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
+}
+
+.tori-personal-reveal .qp-char--lg {
+    width: 82px;
+    height: 82px;
+}
+
+.tori-personal-reveal .qp-char--xl {
+    width: 104px;
+    height: 104px;
 }
 
 .tori-personal-kicker {
@@ -1429,28 +1560,31 @@
 }
 
 .tori-personal-actual {
-    margin-top: 6px;
-    font-size: 16px;
+    margin-top: 4px;
+    font-size: 15px;
 }
 
 .tori-personal-points-earned {
-    font-size: 40px;
+    font-size: 34px;
     font-weight: 900;
-    line-height: 1.15;
-    margin-top: 6px;
+    line-height: 1.1;
+    margin-top: 4px;
 }
 
 .tori-personal-breakdown {
-    margin-top: 6px;
+    margin-top: 4px;
     font-size: 13px;
     opacity: 0.95;
 }
 
 .tori-own-guesses-card {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     border: 1.5px solid var(--tori-border);
     border-radius: 12px;
-    padding: 14px;
-    margin-bottom: 14px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
     background: #fffbfb;
 }
 
