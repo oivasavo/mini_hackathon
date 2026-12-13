@@ -1,4 +1,4 @@
-import { ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings } from '../data/listings.js';
+import { ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings } from '../data/toriListings.js';
 import { calculateRoundScore } from './scoring.js';
 
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
