@@ -1450,6 +1450,35 @@
     white-space: nowrap;
 }
 
+.tori-td-player-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tori-podium-avatar {
+    display: flex;
+    justify-content: center;
+    margin: 4px 0;
+}
+
+.tori-highlight-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 4px 0;
+}
+
+.tori-nav-pill--char {
+    padding-left: 7px;
+}
+
+.tori-personal-avatar {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 6px;
+}
+
 /* Confirmation Modal (Host Close Game / Close Room) */
 .tori-confirm-backdrop {
     position: fixed;

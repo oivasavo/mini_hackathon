@@ -1,4 +1,5 @@
 import { renderRoundGuessGraph } from './RoundChart';
+import { renderQuiplashAvatarHtml } from '../data/characters';
 
 const PHASE_LABELS = {
     part1: { step: 1, title: 'Text' },
@@ -26,6 +27,7 @@ export class HostGameView
         this.onCloseRoom = options.onCloseRoom || (() => {});
 
         this._lastSummaryRound = null;
+        this._lastHostPlayersKey = null;
         this._rafId = null;
         this._timerSync = null;
 
@@ -44,6 +46,7 @@ export class HostGameView
         this.root.classList.add('is-hidden');
         this.els.closeConfirmModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
+        this._lastHostPlayersKey = null;
         this._stopSmoothTimer();
     }
 
@@ -448,31 +451,42 @@ export class HostGameView
             }
         }
 
-        // Players & live guessed status
+        // Players & live guessed status (only re-render DOM when list state changes so Quiplash animations never stutter)
         const players = state.players || [];
         this.els.guessedProgress.textContent = `${state.guessedCount || 0} / ${state.connectedCount || 0}`;
         this.els.hostEmptyPlayers.classList.toggle('is-hidden', players.length > 0);
 
-        this.els.hostPlayerList.innerHTML = players.map((p) =>
-        {
-            const statusClass = !p.connected
-                ? 'tori-guess-pill tori-guess-pill--offline'
-                : (p.hasGuessed ? 'tori-guess-pill tori-guess-pill--done' : 'tori-guess-pill');
-            const statusText = !p.connected
-                ? 'offline'
-                : (p.hasGuessed ? '✓' : '...');
+        const listKey = players
+            .map((p) => `${p.id}|${p.rank}|${p.name}|${p.characterId}|${p.totalPoints}|${p.hasGuessed}|${p.connected}`)
+            .join(';');
 
-            return `
-                <li class="tori-rank-item ${p.hasGuessed ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''}">
-                    <span class="tori-rank-num">#${p.rank}</span>
-                    <div class="tori-rank-info">
-                        <span class="tori-rank-name">${escapeHtml(p.name)}</span>
-                        <span class="tori-rank-pts">${p.totalPoints} pts</span>
-                    </div>
-                    <span class="${statusClass}">${statusText}</span>
-                </li>
-            `;
-        }).join('');
+        if (this._lastHostPlayersKey !== listKey)
+        {
+            this._lastHostPlayersKey = listKey;
+            this.els.hostPlayerList.innerHTML = players.map((p) =>
+            {
+                const statusClass = !p.connected
+                    ? 'tori-guess-pill tori-guess-pill--offline'
+                    : (p.hasGuessed ? 'tori-guess-pill tori-guess-pill--done' : 'tori-guess-pill');
+                const statusText = !p.connected
+                    ? 'offline'
+                    : (p.hasGuessed ? '✓' : '...');
+                const mood = !p.connected ? 'sad' : (p.hasGuessed ? 'happy' : 'idle');
+                const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood, size: 'sm' });
+
+                return `
+                    <li class="tori-rank-item ${p.hasGuessed ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''}">
+                        <span class="tori-rank-num">#${p.rank}</span>
+                        ${avatarHtml}
+                        <div class="tori-rank-info">
+                            <span class="tori-rank-name">${escapeHtml(p.name)}</span>
+                            <span class="tori-rank-pts">${p.totalPoints} pts</span>
+                        </div>
+                        <span class="${statusClass}">${statusText}</span>
+                    </li>
+                `;
+            }).join('');
+        }
     }
 
     _renderRoundResults (state)
@@ -527,14 +541,21 @@ export class HostGameView
                     </tr>
                 </thead>
                 <tbody>
-                    ${rows.map((r, i) => `
-                        <tr class="${!r.connected ? 'is-offline' : ''}">
-                            <td class="tori-td-rank">${i + 1}</td>
-                            <td class="tori-td-name">${escapeHtml(r.name)}</td>
-                            <td class="tori-td-delta">+${r.pointsEarned}</td>
-                            <td class="tori-td-total">${r.totalPoints}</td>
-                        </tr>
-                    `).join('')}
+                    ${rows.map((r, i) =>
+                    {
+                        const mood = r.pointsEarned >= 100 ? 'happy' : (r.pointsEarned === 0 ? 'sad' : 'idle');
+                        const avatarHtml = renderQuiplashAvatarHtml(r.characterId, { mood, size: 'xs' });
+                        return `
+                            <tr class="${!r.connected ? 'is-offline' : ''}">
+                                <td class="tori-td-rank">${i + 1}</td>
+                                <td class="tori-td-name">
+                                    <span class="tori-td-player-cell">${avatarHtml}<span>${escapeHtml(r.name)}</span></span>
+                                </td>
+                                <td class="tori-td-delta">+${r.pointsEarned}</td>
+                                <td class="tori-td-total">${r.totalPoints}</td>
+                            </tr>
+                        `;
+                    }).join('')}
                 </tbody>
             </table>
         `;
@@ -547,13 +568,19 @@ export class HostGameView
         const top3 = players.slice(0, 3);
         const medals = ['🥇', '🥈', '🥉'];
         this.els.finalPodium.innerHTML = top3.length > 0
-            ? top3.map((p, i) => `
-                <div class="tori-podium-card tori-podium-card--${i + 1}">
-                    <span class="tori-podium-medal">${medals[i]}</span>
-                    <span class="tori-podium-name">${escapeHtml(p.name)}</span>
-                    <span class="tori-podium-pts">${p.totalPoints} pts</span>
-                </div>
-            `).join('')
+            ? top3.map((p, i) =>
+            {
+                const mood = i < 2 ? 'happy' : 'idle';
+                const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood, size: 'xl', popIn: true });
+                return `
+                    <div class="tori-podium-card tori-podium-card--${i + 1}">
+                        <span class="tori-podium-medal">${medals[i]}</span>
+                        <div class="tori-podium-avatar">${avatarHtml}</div>
+                        <span class="tori-podium-name">${escapeHtml(p.name)}</span>
+                        <span class="tori-podium-pts">${p.totalPoints} pts</span>
+                    </div>
+                `;
+            }).join('')
             : '<p class="tori-empty-players">No players</p>';
 
         const highlights = state.highlights || {};
@@ -566,12 +593,18 @@ export class HostGameView
             const cards = [];
             if (best)
             {
+                const bestChar = renderQuiplashAvatarHtml(best.characterId, { mood: 'happy', size: 'md' });
                 cards.push(`
                     <div class="tori-highlight-card tori-highlight-card--best">
                         <span class="tori-highlight-tag">🎯 Best Final Answer</span>
-                        <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
-                        <div class="tori-highlight-stat">
-                            <strong>${best.guess} €</strong> vs ${best.actualPrice} € <span>(${best.percentOff}% off)</span>
+                        <div class="tori-highlight-row">
+                            ${bestChar}
+                            <div>
+                                <div class="tori-highlight-player">${escapeHtml(best.playerName)}</div>
+                                <div class="tori-highlight-stat">
+                                    <strong>${best.guess} €</strong> vs ${best.actualPrice} € <span>(${best.percentOff}% off)</span>
+                                </div>
+                            </div>
                         </div>
                         <div class="tori-highlight-item">Round ${best.roundNumber}: ${escapeHtml(best.headline)}</div>
                     </div>
@@ -579,12 +612,18 @@ export class HostGameView
             }
             if (worst)
             {
+                const worstChar = renderQuiplashAvatarHtml(worst.characterId, { mood: 'sad', size: 'md' });
                 cards.push(`
                     <div class="tori-highlight-card tori-highlight-card--worst">
                         <span class="tori-highlight-tag">💀 Worst Final Answer</span>
-                        <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
-                        <div class="tori-highlight-stat">
-                            <strong>${worst.guess} €</strong> vs ${worst.actualPrice} € <span>(${worst.percentOff}% off)</span>
+                        <div class="tori-highlight-row">
+                            ${worstChar}
+                            <div>
+                                <div class="tori-highlight-player">${escapeHtml(worst.playerName)}</div>
+                                <div class="tori-highlight-stat">
+                                    <strong>${worst.guess} €</strong> vs ${worst.actualPrice} € <span>(${worst.percentOff}% off)</span>
+                                </div>
+                            </div>
                         </div>
                         <div class="tori-highlight-item">Round ${worst.roundNumber}: ${escapeHtml(worst.headline)}</div>
                     </div>
@@ -613,13 +652,17 @@ export class HostGameView
                         </tr>
                     </thead>
                     <tbody>
-                        ${players.map((p) => `
-                            <tr>
-                                <td class="tori-td-rank">${p.rank}</td>
-                                <td class="tori-td-name">${escapeHtml(p.name)}</td>
-                                <td class="tori-td-total">${p.totalPoints} pts</td>
-                            </tr>
-                        `).join('')}
+                        ${players.map((p) =>
+                        {
+                            const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood: p.rank === 1 ? 'happy' : 'idle', size: 'sm' });
+                            return `
+                                <tr>
+                                    <td class="tori-td-rank">${p.rank}</td>
+                                    <td class="tori-td-name"><span class="tori-td-player-cell">${avatarHtml}<span>${escapeHtml(p.name)}</span></span></td>
+                                    <td class="tori-td-total">${p.totalPoints} pts</td>
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
             `
