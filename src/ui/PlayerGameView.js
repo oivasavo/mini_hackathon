@@ -146,10 +146,10 @@ export class PlayerGameView
         root.innerHTML = `
             <header class="tori-header">
                 <div class="tori-header-inner">
-                    <div class="tori-brand" aria-label="ToriPeli">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
-                    </div>
+                    </button>
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill tori-nav-pill--char">
                             <span class="qp-char qp-char--xs qp-mood-idle" data-el="headerChar" style="--qp-row: 0;" aria-hidden="true">
@@ -296,6 +296,7 @@ export class PlayerGameView
     {
         const q = (s) => this.root.querySelector(s);
         this.els = {
+            brandLogo: q('[data-el="brandLogo"]'),
             headerChar: q('[data-el="headerChar"]'),
             resultsChar: q('[data-el="resultsChar"]'),
             gameOverChar: q('[data-el="gameOverChar"]'),
@@ -347,6 +348,12 @@ export class PlayerGameView
 
     _bindEvents ()
     {
+        this.els.brandLogo.addEventListener('click', () =>
+        {
+            this.roomManager.leaveRoom(true);
+            this.onLeaveRoom();
+        });
+
         this.els.muteBtn.addEventListener('click', () =>
         {
             const muted = soundFX.toggleMute();

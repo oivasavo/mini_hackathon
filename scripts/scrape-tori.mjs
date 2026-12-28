@@ -76,6 +76,14 @@ function formatMb (bytes)
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatScrapeDate (date = new Date())
+{
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}.${month}.${year}`;
+}
+
 async function fetchWithRetry (url, { retries = 3, delayMs = 500 } = {})
 {
     let lastErr;
@@ -261,12 +269,17 @@ async function scrape ()
     let totalImageBytes = 0;
     let stopReason = 'target_reached';
     const writtenFiles = new Map(); // listingId -> { filepath, bytes }
+    const scrapedDate = formatScrapeDate(new Date());
 
     function estimateTotalBytes (extraImageBytes = 0, extraItem = null)
     {
         const allItems = states.flatMap((s) => s.collected);
         if (extraItem) allItems.push(extraItem);
-        const jsonBytes = Buffer.byteLength(JSON.stringify(allItems, null, 2), 'utf8');
+        const payload = {
+            lastUpdated: scrapedDate,
+            listings: allItems
+        };
+        const jsonBytes = Buffer.byteLength(JSON.stringify(payload, null, 2), 'utf8');
         return totalImageBytes + extraImageBytes + jsonBytes;
     }
 
@@ -461,7 +474,11 @@ async function scrape ()
     }
 
     await fs.mkdir(path.dirname(OUTPUT_JSON), { recursive: true });
-    const jsonContent = `${JSON.stringify(finalListings, null, 2)}\n`;
+    const outputPayload = {
+        lastUpdated: scrapedDate,
+        listings: finalListings
+    };
+    const jsonContent = `${JSON.stringify(outputPayload, null, 2)}\n`;
     await fs.writeFile(OUTPUT_JSON, jsonContent, 'utf8');
 
     const jsonBytes = Buffer.byteLength(jsonContent, 'utf8');
@@ -469,6 +486,7 @@ async function scrape ()
 
     console.log('\n=== Scrape Summary ===');
     console.log(`Stop reason     : ${stopReason}`);
+    console.log(`Last updated    : ${scrapedDate}`);
     console.log(`Categories      : ${categories.length}`);
     console.log(`Per category    : ${minCount}`);
     console.log(`Total listings  : ${finalListings.length}`);
