@@ -557,6 +557,38 @@
     box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25);
 }
 
+.tori-room-ticket-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    text-align: right;
+}
+
+.tori-ticket-avail {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    line-height: 1.25;
+}
+
+.tori-ticket-avail.is-hidden {
+    display: none;
+}
+
+.tori-ticket-avail-count {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--tori-white);
+}
+
+.tori-ticket-avail-updated {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.82);
+}
+
 .tori-copy-btn {
     appearance: none;
     background: rgba(255, 255, 255, 0.18);
@@ -574,6 +606,163 @@
 
 .tori-copy-btn:hover {
     background: rgba(255, 255, 255, 0.28);
+}
+
+/* Host QR Code Widget inside Room Ticket */
+.tori-ticket-side-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.tori-ticket-side-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.tori-ticket-btn-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.tori-qr-thumb {
+    appearance: none;
+    border: none;
+    background: var(--tori-white);
+    color: var(--tori-ink);
+    border-radius: 12px;
+    padding: 7px 7px 6px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    touch-action: manipulation;
+    box-shadow: 0 6px 16px rgba(90, 10, 16, 0.24);
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+    flex-shrink: 0;
+}
+
+.tori-qr-thumb:hover {
+    transform: translateY(-1px) scale(1.03);
+    box-shadow: 0 10px 22px rgba(90, 10, 16, 0.32);
+}
+
+.tori-qr-thumb:active {
+    transform: scale(0.97);
+}
+
+.tori-qr-thumb-box {
+    width: 88px;
+    height: 88px;
+    display: block;
+}
+
+.tori-qr-thumb-box svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.tori-qr-thumb-caption {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--tori-red-dark);
+    line-height: 1;
+}
+
+/* QR Invite Banner on Home View */
+.tori-invite-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    border-radius: 12px;
+    background: var(--tori-red-soft);
+    border: 1.5px solid var(--tori-red-tint);
+}
+
+.tori-invite-banner-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.tori-invite-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--tori-red);
+}
+
+.tori-invite-code {
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--tori-ink);
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Enlarged QR Modal */
+.tori-qr-dialog {
+    max-width: 400px;
+}
+
+.tori-qr-modal-code {
+    margin-top: 4px;
+    font-size: 24px;
+    font-weight: 900;
+    color: var(--tori-red);
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+}
+
+.tori-qr-modal-frame {
+    width: min(260px, 70vw);
+    height: min(260px, 70vw);
+    margin: 14px auto 12px;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--tori-white);
+    border: 2px solid var(--tori-red-tint);
+    box-shadow: 0 8px 24px rgba(180, 24, 34, 0.12);
+    box-sizing: border-box;
+}
+
+.tori-qr-modal-frame svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.tori-qr-modal-url {
+    margin: 0 0 12px !important;
+    font-size: 12px !important;
+    font-weight: 600;
+    color: var(--tori-muted);
+    word-break: break-all;
+}
+
+.tori-qr-modal-tip {
+    margin: 0 0 14px !important;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #fff6e8;
+    border: 1px solid #f5d29c;
+    color: #8a4b00 !important;
+    font-size: 12px !important;
+    font-weight: 600;
+    line-height: 1.35;
 }
 
 /* Players Section in Waiting Area */
@@ -799,8 +988,32 @@
         align-items: flex-start;
     }
 
-    .tori-copy-btn {
+    .tori-room-ticket-side {
         width: 100%;
+        align-items: stretch;
+        text-align: left;
+    }
+
+    .tori-ticket-side-row {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .tori-ticket-side-actions {
+        flex: 1;
+        align-items: stretch;
+    }
+
+    .tori-ticket-btn-row {
+        justify-content: flex-start;
+    }
+
+    .tori-ticket-avail {
+        align-items: flex-start;
+    }
+
+    .tori-copy-btn {
+        flex: 1;
         text-align: center;
     }
 
