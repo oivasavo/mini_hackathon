@@ -1,7 +1,7 @@
 import './lobby.css';
 import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
-import { ALL_CATEGORIES } from '../data/toriListings.js';
+import { ALL_CATEGORIES, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 import { soundFX } from '../audio/SoundFX';
 import { LobbyListingStreams } from './LobbyListingStreams';
@@ -92,10 +92,10 @@ export class LobbyUI
         root.innerHTML = `
             <header class="tori-header" data-el="lobbyHeader">
                 <div class="tori-header-inner">
-                    <div class="tori-brand" aria-label="ToriPeli">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
-                    </div>
+                    </button>
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill" data-el="headerStatus">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -321,6 +321,7 @@ export class LobbyUI
         this.els = {
             root: this.root,
             lobbyHeader: q('[data-el="lobbyHeader"]'),
+            brandLogo: q('[data-el="brandLogo"]'),
             streamLeft: q('[data-el="streamLeft"]'),
             streamRight: q('[data-el="streamRight"]'),
             card: q('.tori-card'),
@@ -379,6 +380,8 @@ export class LobbyUI
 
     _bindDomEvents ()
     {
+        this.els.brandLogo.addEventListener('click', () => this._handleGoHome());
+
         this.els.nameInput.addEventListener('input', () =>
         {
             this.els.nameInput.classList.remove('is-invalid');
@@ -493,6 +496,30 @@ export class LobbyUI
             this._clearAlert();
             this._showView('home');
         });
+    }
+
+    _handleGoHome ()
+    {
+        if (this.busy)
+        {
+            return;
+        }
+
+        if (this.currentView === 'waiting')
+        {
+            if (this.roomManager.role === 'host')
+            {
+                this.els.closeConfirmModal.classList.remove('is-hidden');
+                return;
+            }
+            this.roomManager.leaveRoom(true);
+        }
+
+        this._clearAlert();
+        if (this.currentView !== 'home')
+        {
+            this._showView('home');
+        }
     }
 
     _getValidatedName ()
@@ -723,7 +750,7 @@ export class LobbyUI
             }
 
             const avail = state.availableListingCount ?? 0;
-            this.els.catAvailText.textContent = `${avail} unused ${avail === 1 ? 'listing' : 'listings'}`;
+            this.els.catAvailText.textContent = `${avail} unused ${avail === 1 ? 'listing' : 'listings'} (last updated on ${LISTINGS_LAST_UPDATED})`;
             this.els.launchGameBtn.disabled = avail === 0;
         }
 

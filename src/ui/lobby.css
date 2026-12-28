@@ -54,11 +54,27 @@
 }
 
 .tori-brand {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
     display: inline-flex;
     align-items: baseline;
     gap: 2px;
     user-select: none;
     line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.tori-brand:hover {
+    opacity: 0.85;
+}
+
+.tori-brand:active {
+    transform: scale(0.97);
 }
 
 .tori-brand-tori {

@@ -114,11 +114,11 @@ export class HostGameView
         root.innerHTML = `
             <header class="tori-header">
                 <div class="tori-header-inner tori-header-inner--wide">
-                    <div class="tori-brand" aria-label="ToriPeli Host">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli Host - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
                         <span class="tori-host-chip">HOST</span>
-                    </div>
+                    </button>
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill">Room <strong data-el="roomCode">---</strong></span>
                         <span class="tori-nav-pill" data-el="roundBadge">1/5</span>
@@ -268,6 +268,7 @@ export class HostGameView
     {
         const q = (s) => this.root.querySelector(s);
         this.els = {
+            brandLogo: q('[data-el="brandLogo"]'),
             roomCode: q('[data-el="roomCode"]'),
             roundBadge: q('[data-el="roundBadge"]'),
             muteBtn: q('[data-el="muteBtn"]'),
@@ -323,6 +324,10 @@ export class HostGameView
 
     _bindEvents ()
     {
+        this.els.brandLogo.addEventListener('click', () =>
+        {
+            this.els.closeConfirmModal.classList.remove('is-hidden');
+        });
         this.els.muteBtn.addEventListener('click', () =>
         {
             const muted = soundFX.toggleMute();

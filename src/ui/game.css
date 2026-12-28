@@ -221,6 +221,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     font-size: 12px;
     color: var(--tori-muted);
 }
@@ -234,6 +235,7 @@
     font-weight: 800;
     cursor: pointer;
     padding: 2px 4px;
+    flex-shrink: 0;
 }
 
 .tori-cat-all-btn:hover {
@@ -1791,6 +1793,7 @@
 }
 
 @media (max-width: 920px) {
+
     .tori-host-grid,
     .tori-results-screen,
     .tori-gameover-grid {
@@ -1804,6 +1807,7 @@
 }
 
 @media (max-width: 560px) {
+
     .tori-steps-row,
     .tori-own-guesses-grid,
     .tori-gameover-actions {

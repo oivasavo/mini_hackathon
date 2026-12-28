@@ -8,9 +8,20 @@
  * Regenerate the dataset + local images with:
  *   npm run scrape
  */
-import rawListings from './tori-listings.json' with { type: 'json' };
+import rawData from './tori-listings.json' with { type: 'json' };
 
-export const TORI_LISTINGS = rawListings;
+const DEFAULT_LAST_UPDATED = '12.12.2026';
+
+const parsedListings = Array.isArray(rawData)
+    ? rawData
+    : (Array.isArray(rawData?.listings) ? rawData.listings : []);
+
+export const LISTINGS_LAST_UPDATED =
+    (!Array.isArray(rawData) && typeof rawData?.lastUpdated === 'string' && rawData.lastUpdated.trim())
+        ? rawData.lastUpdated.trim()
+        : DEFAULT_LAST_UPDATED;
+
+export const TORI_LISTINGS = parsedListings;
 export const LISTING_TEMPLATES = TORI_LISTINGS;
 
 export const TORI_CATEGORIES = Object.freeze(
