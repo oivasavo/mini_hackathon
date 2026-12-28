@@ -2,6 +2,7 @@ import { renderRoundGuessGraph } from './RoundChart';
 import { renderQuiplashAvatarHtml } from '../data/characters';
 import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
+import { buildRoomJoinUrl, isLocalhostOrigin, renderRoomQrSvg } from './roomInvite';
 
 const PHASE_LABELS = {
     part1: { step: 1, title: 'Title' },
@@ -35,6 +36,9 @@ export class HostGameView
         this._lastTickSec = null;
         this._rafId = null;
         this._timerSync = null;
+        this._lastQrCode = null;
+        this._qrCopyTimer = null;
+        this._currentMode = null;
 
         this._renderShell();
         this._cacheElements();
@@ -50,6 +54,7 @@ export class HostGameView
     {
         this.root.classList.add('is-hidden');
         this.els.closeConfirmModal.classList.add('is-hidden');
+        this.els.qrModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
         this._lastHostPlayersKey = null;
         this._lastSoundPhaseKey = null;
@@ -68,7 +73,15 @@ export class HostGameView
 
         this.show();
 
+        this._currentMode = state.mode;
         this.els.roomCode.textContent = state.code || '---';
+        const canShowQr = state.mode === 'online' && Boolean(state.code);
+        this.els.qrRoomBtn.disabled = !canShowQr;
+        this.els.qrRoomBtn.classList.toggle('is-qr-enabled', canShowQr);
+        if (!canShowQr)
+        {
+            this.els.qrModal.classList.add('is-hidden');
+        }
         this.els.roundBadge.textContent = state.phase === 'game_over'
             ? 'Final'
             : `${state.currentRound}/${state.totalRounds}`;
@@ -120,7 +133,17 @@ export class HostGameView
                         <span class="tori-host-chip">HOST</span>
                     </button>
                     <div class="tori-header-nav">
-                        <span class="tori-nav-pill">Room <strong data-el="roomCode">---</strong></span>
+                        <button type="button" class="tori-nav-pill tori-nav-pill--qr" data-el="qrRoomBtn" aria-label="Show room QR code" title="Show QR code to join">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                                <path d="M14 14h3v3h-3z"></path>
+                                <path d="M20 14v3h-3"></path>
+                                <path d="M14 20h6"></path>
+                            </svg>
+                            <span>Room <strong data-el="roomCode">---</strong></span>
+                        </button>
                         <span class="tori-nav-pill" data-el="roundBadge">1/5</span>
                         <button type="button" class="tori-header-btn" data-el="muteBtn" aria-label="Toggle sound">🔊</button>
                         <button type="button" class="tori-header-btn" data-el="pauseBtn">⏸ Pause</button>
@@ -258,6 +281,27 @@ export class HostGameView
                     </div>
                 </div>
             </div>
+
+            <!-- Mid-Game QR Invite Modal -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-host-qr-title" data-el="qrModal">
+                <div class="tori-confirm-dialog tori-qr-dialog">
+                    <h2 id="toripeli-host-qr-title">Scan to Join</h2>
+                    <div class="tori-qr-modal-code" data-el="qrModalCode">Room ---</div>
+                    <div class="tori-qr-modal-frame" data-el="qrModalSvg"></div>
+                    <p class="tori-qr-modal-url" data-el="qrModalUrl"></p>
+                    <p class="tori-qr-modal-tip is-hidden" data-el="qrModalLocalTip">
+                        Using localhost — open via your network IP or deployed URL for phones to scan.
+                    </p>
+                    <div class="tori-confirm-actions">
+                        <button type="button" class="tori-btn tori-btn--secondary" data-el="qrModalCopyLinkBtn">
+                            Copy Link
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--primary" data-el="qrModalCloseBtn">
+                            Close
+                        </button>
+                    </div>
+                </div>
+            </div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -269,6 +313,7 @@ export class HostGameView
         const q = (s) => this.root.querySelector(s);
         this.els = {
             brandLogo: q('[data-el="brandLogo"]'),
+            qrRoomBtn: q('[data-el="qrRoomBtn"]'),
             roomCode: q('[data-el="roomCode"]'),
             roundBadge: q('[data-el="roundBadge"]'),
             muteBtn: q('[data-el="muteBtn"]'),
@@ -318,7 +363,15 @@ export class HostGameView
 
             closeConfirmModal: q('[data-el="closeConfirmModal"]'),
             cancelCloseBtn: q('[data-el="cancelCloseBtn"]'),
-            confirmCloseBtn: q('[data-el="confirmCloseBtn"]')
+            confirmCloseBtn: q('[data-el="confirmCloseBtn"]'),
+
+            qrModal: q('[data-el="qrModal"]'),
+            qrModalCode: q('[data-el="qrModalCode"]'),
+            qrModalSvg: q('[data-el="qrModalSvg"]'),
+            qrModalUrl: q('[data-el="qrModalUrl"]'),
+            qrModalLocalTip: q('[data-el="qrModalLocalTip"]'),
+            qrModalCopyLinkBtn: q('[data-el="qrModalCopyLinkBtn"]'),
+            qrModalCloseBtn: q('[data-el="qrModalCloseBtn"]')
         };
     }
 
@@ -327,6 +380,26 @@ export class HostGameView
         this.els.brandLogo.addEventListener('click', () =>
         {
             this.els.closeConfirmModal.classList.remove('is-hidden');
+        });
+        this.els.qrRoomBtn.addEventListener('click', () => this._openQrModal());
+        this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyInviteLink());
+        this.els.qrModalCloseBtn.addEventListener('click', () =>
+        {
+            this.els.qrModal.classList.add('is-hidden');
+        });
+        this.els.qrModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.qrModal)
+            {
+                this.els.qrModal.classList.add('is-hidden');
+            }
+        });
+        window.addEventListener('keydown', (event) =>
+        {
+            if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden'))
+            {
+                this.els.qrModal.classList.add('is-hidden');
+            }
         });
         this.els.muteBtn.addEventListener('click', () =>
         {
@@ -359,9 +432,72 @@ export class HostGameView
         this.els.confirmCloseBtn.addEventListener('click', () =>
         {
             this.els.closeConfirmModal.classList.add('is-hidden');
+            this.els.qrModal.classList.add('is-hidden');
             this.roomManager.leaveRoom(true);
             this.onCloseRoom();
         });
+    }
+
+    async _openQrModal ()
+    {
+        const code = this.roomManager.code;
+        if (!code || this._currentMode !== 'online')
+        {
+            return;
+        }
+
+        if (this._lastQrCode !== code)
+        {
+            this._lastQrCode = code;
+            try
+            {
+                const { svg, joinUrl } = await renderRoomQrSvg(code);
+                if (this._lastQrCode !== code)
+                {
+                    return;
+                }
+                this.els.qrModalSvg.innerHTML = svg;
+                this.els.qrModalCode.textContent = `Room ${code}`;
+                this.els.qrModalUrl.textContent = joinUrl;
+                this.els.qrModalLocalTip.classList.toggle('is-hidden', !isLocalhostOrigin());
+            }
+            catch (err)
+            {
+                console.error('[HostGameView] Failed to render QR code:', err);
+                return;
+            }
+        }
+
+        this.els.qrModal.classList.remove('is-hidden');
+    }
+
+    async _handleCopyInviteLink ()
+    {
+        const code = this.roomManager.code;
+        if (!code)
+        {
+            return;
+        }
+
+        const url = buildRoomJoinUrl(code);
+        try
+        {
+            if (navigator.clipboard && navigator.clipboard.writeText)
+            {
+                await navigator.clipboard.writeText(url);
+            }
+            this.els.qrModalCopyLinkBtn.textContent = 'Link Copied!';
+        }
+        catch (_)
+        {
+            this.els.qrModalCopyLinkBtn.textContent = `Room ${code}`;
+        }
+
+        clearTimeout(this._qrCopyTimer);
+        this._qrCopyTimer = setTimeout(() =>
+        {
+            this.els.qrModalCopyLinkBtn.textContent = 'Copy Link';
+        }, 1600);
     }
 
     _triggerHostSounds (state)

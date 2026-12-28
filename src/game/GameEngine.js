@@ -1,4 +1,4 @@
-import { ALL_CATEGORIES, LISTING_TEMPLATES, pickRoundListings } from '../data/toriListings.js';
+import { ALL_CATEGORIES, LISTING_TEMPLATES, getAvailablePriceBounds, pickRoundListings } from '../data/toriListings.js';
 import { pickCharacterForPlayer } from '../data/characters.js';
 import { calculateRoundScore } from './scoring.js';
 
@@ -43,6 +43,8 @@ export class GameEngine {
         this.paused = false;
 
         this.selectedCategories = [...ALL_CATEGORIES];
+        this.priceMin = null; // null = lowest available price
+        this.priceMax = null; // null = highest available price
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
@@ -98,9 +100,105 @@ export class GameEngine {
         return true;
     }
 
+    getAvailablePriceBounds() {
+        return getAvailablePriceBounds(this.selectedCategories, this.usedListingIds);
+    }
+
+    getEffectivePriceRange() {
+        const bounds = this.getAvailablePriceBounds();
+        const effectiveMin = (this.priceMin !== null && this.priceMin > bounds.min)
+            ? this.priceMin
+            : bounds.min;
+
+        let effectiveMax;
+        if (this.priceMax !== null) {
+            if (this.priceMax >= bounds.max && effectiveMin <= bounds.max) {
+                effectiveMax = bounds.max;
+            }
+            else {
+                effectiveMax = Math.max(effectiveMin, this.priceMax);
+            }
+        }
+        else {
+            effectiveMax = Math.max(bounds.max, effectiveMin);
+        }
+
+        return {
+            min: effectiveMin,
+            max: effectiveMax,
+            boundsMin: bounds.min,
+            boundsMax: bounds.max,
+            isCustom: this.priceMin !== null || this.priceMax !== null
+        };
+    }
+
+    setPriceRange(minVal, maxVal) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+
+        const bounds = this.getAvailablePriceBounds();
+        const parseBound = (v) => {
+            if (v === null || v === '') {
+                return null;
+            }
+            const n = Number(v);
+            if (!Number.isFinite(n)) {
+                return null;
+            }
+            return Math.max(0, Math.round(n));
+        };
+
+        let nextMin = minVal === undefined ? this.priceMin : parseBound(minVal);
+        let nextMax = maxVal === undefined ? this.priceMax : parseBound(maxVal);
+
+        if (nextMin !== null && nextMin <= bounds.min) {
+            nextMin = null;
+        }
+        if (nextMax !== null && nextMax >= bounds.max) {
+            nextMax = null;
+        }
+
+        const effMin = nextMin !== null ? nextMin : bounds.min;
+        const effMax = nextMax !== null ? nextMax : bounds.max;
+
+        if (effMin > effMax) {
+            if (minVal !== undefined && maxVal === undefined) {
+                nextMax = effMin >= bounds.max ? null : effMin;
+            }
+            else if (maxVal !== undefined && minVal === undefined) {
+                nextMin = effMax <= bounds.min ? null : effMax;
+            }
+            else {
+                nextMax = effMin >= bounds.max ? null : effMin;
+            }
+        }
+
+        this.priceMin = nextMin;
+        this.priceMax = nextMax;
+        this._notify();
+        return true;
+    }
+
+    resetPriceRange() {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        this.priceMin = null;
+        this.priceMax = null;
+        this._notify();
+        return true;
+    }
+
     getAvailableListingCount() {
         const allowed = new Set(this.selectedCategories);
-        return LISTING_TEMPLATES.filter((item) => allowed.has(item.category) && !this.usedListingIds.has(item.id)).length;
+        const { min, max } = this.getEffectivePriceRange();
+        return LISTING_TEMPLATES.filter(
+            (item) => allowed.has(item.category)
+                && !this.usedListingIds.has(item.id)
+                && item.price >= min
+                && item.price <= max
+        ).length;
     }
 
     addOrReclaimPlayer(playerId, rawName) {
@@ -176,7 +274,8 @@ export class GameEngine {
             return false;
         }
 
-        const picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds);
+        const { min, max } = this.getEffectivePriceRange();
+        const picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds, { min, max });
         if (picked.length === 0) {
             return false;
         }
@@ -761,6 +860,7 @@ export class GameEngine {
             totalRounds: effectiveTotal,
             selectedRoundCount: this.totalRounds,
             selectedCategories: [...this.selectedCategories],
+            priceRange: this.getEffectivePriceRange(),
             availableListingCount: this.getAvailableListingCount(),
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),

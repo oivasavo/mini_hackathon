@@ -1,12 +1,65 @@
 import './lobby.css';
 import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
-import { ALL_CATEGORIES, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
+import { ALL_CATEGORIES, GLOBAL_PRICE_BOUNDS, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 import { soundFX } from '../audio/SoundFX';
 import { LobbyListingStreams } from './LobbyListingStreams';
+import {
+    buildRoomJoinUrl,
+    clearRoomCodeFromUrl,
+    isLocalhostOrigin,
+    parseRoomCodeFromUrl,
+    renderRoomQrSvg
+} from './roomInvite';
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
+const PRICE_SLIDER_STEPS = 1000;
+
+function formatEuro (value)
+{
+    const n = Number.isFinite(value) ? Math.round(value) : 0;
+    return `${n.toLocaleString('fi-FI')} €`;
+}
+
+function roundNiceEuro (raw, boundsMin, boundsMax)
+{
+    let step = 1;
+    if (raw >= 20000) step = 500;
+    else if (raw >= 5000) step = 100;
+    else if (raw >= 1000) step = 50;
+    else if (raw >= 200) step = 10;
+    else if (raw >= 50) step = 5;
+
+    const rounded = Math.round(raw / step) * step;
+    return Math.max(boundsMin, Math.min(boundsMax, rounded));
+}
+
+function priceToSliderStep (price, boundsMin, boundsMax)
+{
+    if (boundsMax <= boundsMin)
+    {
+        return 0;
+    }
+    const clamped = Math.max(boundsMin, Math.min(boundsMax, price));
+    const ratio = Math.log1p(clamped - boundsMin) / Math.log1p(boundsMax - boundsMin);
+    return Math.round(ratio * PRICE_SLIDER_STEPS);
+}
+
+function sliderStepToPrice (step, boundsMin, boundsMax)
+{
+    if (boundsMax <= boundsMin || step <= 0)
+    {
+        return boundsMin;
+    }
+    if (step >= PRICE_SLIDER_STEPS)
+    {
+        return boundsMax;
+    }
+    const ratio = step / PRICE_SLIDER_STEPS;
+    const raw = boundsMin + Math.expm1(ratio * Math.log1p(boundsMax - boundsMin));
+    return roundNiceEuro(raw, boundsMin, boundsMax);
+}
 
 export class LobbyUI
 {
@@ -20,8 +73,19 @@ export class LobbyUI
         this.currentView = 'home'; // 'home' | 'join' | 'waiting'
         this.busy = false;
         this.copyTimer = null;
+        this.copyLinkTimer = null;
+        this.invitedRoomCode = null;
+        this._lastQrCode = null;
+        this._lastQrUrl = '';
         this._seenLobbyPlayerIds = new Set();
         this._playerPositions = new Map();
+        this._lastPriceRange = {
+            min: GLOBAL_PRICE_BOUNDS.min,
+            max: GLOBAL_PRICE_BOUNDS.max,
+            boundsMin: GLOBAL_PRICE_BOUNDS.min,
+            boundsMax: GLOBAL_PRICE_BOUNDS.max,
+            isCustom: false
+        };
 
         this._renderShell();
         this._cacheElements();
@@ -46,12 +110,20 @@ export class LobbyUI
         }
 
         this._showView('home');
+
+        const urlRoomCode = parseRoomCodeFromUrl();
+        if (urlRoomCode)
+        {
+            this._setInvitedRoom(urlRoomCode);
+        }
     }
 
     showHome (noticeMessage = '')
     {
         this.els.root.classList.remove('is-hidden');
         this.els.closeConfirmModal.classList.add('is-hidden');
+        this.els.qrModal.classList.add('is-hidden');
+        this._clearInvitedRoom();
         this._showView('home');
         if (noticeMessage)
         {
@@ -82,6 +154,7 @@ export class LobbyUI
     hide ()
     {
         this.els.root.classList.add('is-hidden');
+        this.els.qrModal.classList.add('is-hidden');
         this.listingStreams.clear();
     }
 
@@ -120,6 +193,16 @@ export class LobbyUI
 
                         <!-- HOME VIEW -->
                         <div class="tori-view" data-view="home">
+                            <div class="tori-invite-banner is-hidden" data-el="inviteBanner">
+                                <div class="tori-invite-banner-meta">
+                                    <span class="tori-invite-kicker">Room Invite</span>
+                                    <strong class="tori-invite-code" data-el="inviteRoomCode">Room ---</strong>
+                                </div>
+                                <button type="button" class="tori-back-btn" data-el="cancelInviteBtn">
+                                    Cancel
+                                </button>
+                            </div>
+
                             <div class="tori-field">
                                 <label class="tori-label" for="toripeli-name-input">
                                     <span>Player name</span>
@@ -140,7 +223,7 @@ export class LobbyUI
                                         data-el="nameInput"
                                     />
                                 </div>
-                                <p class="tori-helper">Hosting a room does not need a name. The host does not play.</p>
+                                <p class="tori-helper" data-el="nameHelper">Hosting a room does not need a name. The host does not play.</p>
                             </div>
 
                             <div class="tori-actions tori-actions--stack" style="margin-top: 18px;">
@@ -149,7 +232,7 @@ export class LobbyUI
                                         <circle cx="11" cy="11" r="7"></circle>
                                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                                     </svg>
-                                    <span>Join a Room</span>
+                                    <span data-el="openJoinBtnText">Join a Room</span>
                                 </button>
                                 <button type="button" class="tori-btn tori-btn--secondary" data-el="createRoomBtn">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -213,9 +296,34 @@ export class LobbyUI
                                         <span data-el="roomModeText">Live</span>
                                     </span>
                                 </div>
-                                <button type="button" class="tori-copy-btn" data-el="copyCodeBtn">
-                                    Copy Code
-                                </button>
+                                <div class="tori-room-ticket-side">
+                                    <div class="tori-ticket-side-row">
+                                        <button
+                                            type="button"
+                                            class="tori-qr-thumb is-hidden"
+                                            data-el="ticketQrBtn"
+                                            aria-label="Enlarge room QR code"
+                                            title="Click to enlarge QR code"
+                                        >
+                                            <span class="tori-qr-thumb-box" data-el="ticketQrSvg"></span>
+                                            <span class="tori-qr-thumb-caption">Scan to join</span>
+                                        </button>
+                                        <div class="tori-ticket-side-actions">
+                                            <div class="tori-ticket-btn-row">
+                                                <button type="button" class="tori-copy-btn" data-el="copyCodeBtn">
+                                                    Copy Code
+                                                </button>
+                                                <button type="button" class="tori-copy-btn is-hidden" data-el="copyLinkBtn">
+                                                    Copy Link
+                                                </button>
+                                            </div>
+                                            <div class="tori-ticket-avail is-hidden" data-el="roomAvailWrap">
+                                                <span class="tori-ticket-avail-count" data-el="roomAvailText"></span>
+                                                <span class="tori-ticket-avail-updated">Last updated ${LISTINGS_LAST_UPDATED}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- Host-only Round Selector (3, 5, 10) -->
@@ -248,8 +356,82 @@ export class LobbyUI
                                         `).join('')}
                                     </div>
                                     <div class="tori-cat-footer">
-                                        <span class="tori-cat-avail" data-el="catAvailText"></span>
                                         <button type="button" class="tori-cat-all-btn" data-el="catAllBtn">Select all</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Host-only Price Range -->
+                            <div class="tori-categories-box tori-price-box is-hidden" style="margin-top: 10px;" data-el="hostPriceRangeBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="priceCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">Price range (<span data-el="priceRangeText">${formatEuro(GLOBAL_PRICE_BOUNDS.min)} – ${formatEuro(GLOBAL_PRICE_BOUNDS.max)}</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="priceChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="pricePanel">
+                                    <div class="tori-price-inputs">
+                                        <label class="tori-price-field">
+                                            <span class="tori-price-field-label">Min</span>
+                                            <div class="tori-price-input-wrap">
+                                                <input
+                                                    type="text"
+                                                    inputmode="numeric"
+                                                    pattern="[0-9]*"
+                                                    class="tori-price-input"
+                                                    data-el="priceMinInput"
+                                                    aria-label="Minimum price in euros"
+                                                />
+                                                <span class="tori-price-currency">€</span>
+                                            </div>
+                                        </label>
+                                        <span class="tori-price-dash" aria-hidden="true">–</span>
+                                        <label class="tori-price-field">
+                                            <span class="tori-price-field-label">Max</span>
+                                            <div class="tori-price-input-wrap">
+                                                <input
+                                                    type="text"
+                                                    inputmode="numeric"
+                                                    pattern="[0-9]*"
+                                                    class="tori-price-input"
+                                                    data-el="priceMaxInput"
+                                                    aria-label="Maximum price in euros"
+                                                />
+                                                <span class="tori-price-currency">€</span>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <div class="tori-range-slider" data-el="priceSliderWrap">
+                                        <div class="tori-range-track">
+                                            <div class="tori-range-fill" data-el="priceSliderFill"></div>
+                                        </div>
+                                        <input
+                                            type="range"
+                                            min="0"
+                                            max="${PRICE_SLIDER_STEPS}"
+                                            step="1"
+                                            value="0"
+                                            class="tori-range-input tori-range-input--min"
+                                            data-el="priceMinSlider"
+                                            aria-label="Minimum price slider"
+                                        />
+                                        <input
+                                            type="range"
+                                            min="0"
+                                            max="${PRICE_SLIDER_STEPS}"
+                                            step="1"
+                                            value="${PRICE_SLIDER_STEPS}"
+                                            class="tori-range-input tori-range-input--max"
+                                            data-el="priceMaxSlider"
+                                            aria-label="Maximum price slider"
+                                        />
+                                    </div>
+                                    <div class="tori-range-bounds">
+                                        <span data-el="priceBoundMinText">${formatEuro(GLOBAL_PRICE_BOUNDS.min)}</span>
+                                        <span data-el="priceBoundMaxText">${formatEuro(GLOBAL_PRICE_BOUNDS.max)}</span>
+                                    </div>
+
+                                    <div class="tori-cat-footer">
+                                        <button type="button" class="tori-cat-all-btn" data-el="priceResetBtn">Reset</button>
                                     </div>
                                 </div>
                             </div>
@@ -309,6 +491,27 @@ export class LobbyUI
                     </div>
                 </div>
             </div>
+
+            <!-- Host Enlarged QR Code Modal -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-lobby-qr-title" data-el="qrModal">
+                <div class="tori-confirm-dialog tori-qr-dialog">
+                    <h2 id="toripeli-lobby-qr-title">Scan to Join</h2>
+                    <div class="tori-qr-modal-code" data-el="qrModalCode">Room ---</div>
+                    <div class="tori-qr-modal-frame" data-el="qrModalSvg"></div>
+                    <p class="tori-qr-modal-url" data-el="qrModalUrl"></p>
+                    <p class="tori-qr-modal-tip is-hidden" data-el="qrModalLocalTip">
+                        Using localhost — open via your network IP or deployed URL for phones to scan.
+                    </p>
+                    <div class="tori-confirm-actions">
+                        <button type="button" class="tori-btn tori-btn--secondary" data-el="qrModalCopyLinkBtn">
+                            Copy Link
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--primary" data-el="qrModalCloseBtn">
+                            Close
+                        </button>
+                    </div>
+                </div>
+            </div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -332,10 +535,15 @@ export class LobbyUI
             viewJoin: q('[data-view="join"]'),
             viewWaiting: q('[data-view="waiting"]'),
 
+            inviteBanner: q('[data-el="inviteBanner"]'),
+            inviteRoomCode: q('[data-el="inviteRoomCode"]'),
+            cancelInviteBtn: q('[data-el="cancelInviteBtn"]'),
             nameInput: q('[data-el="nameInput"]'),
+            nameHelper: q('[data-el="nameHelper"]'),
             createRoomBtn: q('[data-el="createRoomBtn"]'),
             createRoomBtnText: q('[data-el="createRoomBtnText"]'),
             openJoinBtn: q('[data-el="openJoinBtn"]'),
+            openJoinBtnText: q('[data-el="openJoinBtnText"]'),
 
             joinBackBtn: q('[data-el="joinBackBtn"]'),
             joinForm: q('[data-el="joinForm"]'),
@@ -347,7 +555,12 @@ export class LobbyUI
             hostTicketBadge: q('[data-el="hostTicketBadge"]'),
             roomModeDot: q('[data-el="roomModeDot"]'),
             roomModeText: q('[data-el="roomModeText"]'),
+            ticketQrBtn: q('[data-el="ticketQrBtn"]'),
+            ticketQrSvg: q('[data-el="ticketQrSvg"]'),
             copyCodeBtn: q('[data-el="copyCodeBtn"]'),
+            copyLinkBtn: q('[data-el="copyLinkBtn"]'),
+            roomAvailWrap: q('[data-el="roomAvailWrap"]'),
+            roomAvailText: q('[data-el="roomAvailText"]'),
 
             hostRoundsBox: q('[data-el="hostRoundsBox"]'),
             roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
@@ -357,8 +570,20 @@ export class LobbyUI
             catChevron: q('[data-el="catChevron"]'),
             catPanel: q('[data-el="catPanel"]'),
             catButtons: Array.from(this.root.querySelectorAll('[data-category]')),
-            catAvailText: q('[data-el="catAvailText"]'),
             catAllBtn: q('[data-el="catAllBtn"]'),
+            hostPriceRangeBox: q('[data-el="hostPriceRangeBox"]'),
+            priceCollapseBtn: q('[data-el="priceCollapseBtn"]'),
+            priceRangeText: q('[data-el="priceRangeText"]'),
+            priceChevron: q('[data-el="priceChevron"]'),
+            pricePanel: q('[data-el="pricePanel"]'),
+            priceMinInput: q('[data-el="priceMinInput"]'),
+            priceMaxInput: q('[data-el="priceMaxInput"]'),
+            priceSliderFill: q('[data-el="priceSliderFill"]'),
+            priceMinSlider: q('[data-el="priceMinSlider"]'),
+            priceMaxSlider: q('[data-el="priceMaxSlider"]'),
+            priceBoundMinText: q('[data-el="priceBoundMinText"]'),
+            priceBoundMaxText: q('[data-el="priceBoundMaxText"]'),
+            priceResetBtn: q('[data-el="priceResetBtn"]'),
             guestRoundsInfo: q('[data-el="guestRoundsInfo"]'),
             guestRoundsValue: q('[data-el="guestRoundsValue"]'),
 
@@ -374,7 +599,15 @@ export class LobbyUI
 
             closeConfirmModal: q('[data-el="closeConfirmModal"]'),
             cancelCloseBtn: q('[data-el="cancelCloseBtn"]'),
-            confirmCloseBtn: q('[data-el="confirmCloseBtn"]')
+            confirmCloseBtn: q('[data-el="confirmCloseBtn"]'),
+
+            qrModal: q('[data-el="qrModal"]'),
+            qrModalCode: q('[data-el="qrModalCode"]'),
+            qrModalSvg: q('[data-el="qrModalSvg"]'),
+            qrModalUrl: q('[data-el="qrModalUrl"]'),
+            qrModalLocalTip: q('[data-el="qrModalLocalTip"]'),
+            qrModalCopyLinkBtn: q('[data-el="qrModalCopyLinkBtn"]'),
+            qrModalCloseBtn: q('[data-el="qrModalCloseBtn"]')
         };
     }
 
@@ -396,8 +629,35 @@ export class LobbyUI
             }
         });
 
+        this.els.nameInput.addEventListener('keydown', (event) =>
+        {
+            if (event.key === 'Enter' && this.invitedRoomCode && this.currentView === 'home')
+            {
+                event.preventDefault();
+                this._handleJoinInvitedRoom();
+            }
+        });
+
+        this.els.cancelInviteBtn.addEventListener('click', () =>
+        {
+            if (this.busy)
+            {
+                return;
+            }
+            this._clearAlert();
+            this._clearInvitedRoom();
+        });
+
         this.els.createRoomBtn.addEventListener('click', () => this._handleCreateRoomAsHost());
-        this.els.openJoinBtn.addEventListener('click', () => this._handleOpenJoin());
+        this.els.openJoinBtn.addEventListener('click', () =>
+        {
+            if (this.invitedRoomCode)
+            {
+                this._handleJoinInvitedRoom();
+                return;
+            }
+            this._handleOpenJoin();
+        });
 
         this.els.joinBackBtn.addEventListener('click', () =>
         {
@@ -457,7 +717,140 @@ export class LobbyUI
             this.roomManager.setAllCategories(true);
         });
 
+        this.els.priceCollapseBtn.addEventListener('click', () =>
+        {
+            const isOpen = !this.els.pricePanel.classList.contains('is-hidden');
+            this.els.pricePanel.classList.toggle('is-hidden', isOpen);
+            this.els.priceCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.priceChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        this.els.priceMinSlider.addEventListener('input', () =>
+        {
+            const { boundsMin, boundsMax } = this._lastPriceRange;
+            const maxStep = Number(this.els.priceMaxSlider.value);
+            const step = Math.min(Number(this.els.priceMinSlider.value), maxStep);
+            this.els.priceMinSlider.value = String(step);
+            const nextMin = step <= 0 ? null : sliderStepToPrice(step, boundsMin, boundsMax);
+            this.roomManager.setPriceRange(nextMin, undefined);
+        });
+
+        this.els.priceMaxSlider.addEventListener('input', () =>
+        {
+            const { boundsMin, boundsMax } = this._lastPriceRange;
+            const minStep = Number(this.els.priceMinSlider.value);
+            const step = Math.max(Number(this.els.priceMaxSlider.value), minStep);
+            this.els.priceMaxSlider.value = String(step);
+            const nextMax = step >= PRICE_SLIDER_STEPS ? null : sliderStepToPrice(step, boundsMin, boundsMax);
+            this.roomManager.setPriceRange(undefined, nextMax);
+        });
+
+        const handlePriceInputTyping = (bound) =>
+        {
+            const inputEl = bound === 'min' ? this.els.priceMinInput : this.els.priceMaxInput;
+            const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 7);
+            if (inputEl.value !== digitsOnly)
+            {
+                inputEl.value = digitsOnly;
+            }
+            if (digitsOnly === '')
+            {
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            if (!Number.isFinite(parsed))
+            {
+                return;
+            }
+            if (bound === 'min' && parsed <= this._lastPriceRange.max)
+            {
+                this.roomManager.setPriceRange(parsed, undefined);
+            }
+            else if (bound === 'max' && parsed >= this._lastPriceRange.min)
+            {
+                this.roomManager.setPriceRange(undefined, parsed);
+            }
+        };
+
+        const commitPriceInput = (bound) =>
+        {
+            const inputEl = bound === 'min' ? this.els.priceMinInput : this.els.priceMaxInput;
+            const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 7);
+            if (digitsOnly === '')
+            {
+                if (bound === 'min')
+                {
+                    this.roomManager.setPriceRange(null, undefined);
+                }
+                else
+                {
+                    this.roomManager.setPriceRange(undefined, null);
+                }
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            if (!Number.isFinite(parsed))
+            {
+                return;
+            }
+            if (bound === 'min')
+            {
+                this.roomManager.setPriceRange(parsed, undefined);
+            }
+            else
+            {
+                this.roomManager.setPriceRange(undefined, parsed);
+            }
+        };
+
+        this.els.priceMinInput.addEventListener('input', () => handlePriceInputTyping('min'));
+        this.els.priceMaxInput.addEventListener('input', () => handlePriceInputTyping('max'));
+        this.els.priceMinInput.addEventListener('blur', () => commitPriceInput('min'));
+        this.els.priceMaxInput.addEventListener('blur', () => commitPriceInput('max'));
+        this.els.priceMinInput.addEventListener('keydown', (event) =>
+        {
+            if (event.key === 'Enter')
+            {
+                event.preventDefault();
+                this.els.priceMinInput.blur();
+            }
+        });
+        this.els.priceMaxInput.addEventListener('keydown', (event) =>
+        {
+            if (event.key === 'Enter')
+            {
+                event.preventDefault();
+                this.els.priceMaxInput.blur();
+            }
+        });
+
+        this.els.priceResetBtn.addEventListener('click', () =>
+        {
+            this.roomManager.resetPriceRange();
+        });
+
         this.els.copyCodeBtn.addEventListener('click', () => this._handleCopyCode());
+        this.els.copyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.copyLinkBtn));
+        this.els.ticketQrBtn.addEventListener('click', () => this._openQrModal());
+        this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.qrModalCopyLinkBtn));
+        this.els.qrModalCloseBtn.addEventListener('click', () =>
+        {
+            this.els.qrModal.classList.add('is-hidden');
+        });
+        this.els.qrModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.qrModal)
+            {
+                this.els.qrModal.classList.add('is-hidden');
+            }
+        });
+        window.addEventListener('keydown', (event) =>
+        {
+            if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden'))
+            {
+                this.els.qrModal.classList.add('is-hidden');
+            }
+        });
 
         this.els.launchGameBtn.addEventListener('click', () =>
         {
@@ -516,9 +909,72 @@ export class LobbyUI
         }
 
         this._clearAlert();
+        this._clearInvitedRoom();
         if (this.currentView !== 'home')
         {
             this._showView('home');
+        }
+    }
+
+    _setInvitedRoom (code)
+    {
+        this.invitedRoomCode = code;
+        this.els.inviteRoomCode.textContent = `Room ${code}`;
+        this.els.inviteBanner.classList.remove('is-hidden');
+        this.els.createRoomBtn.classList.add('is-hidden');
+        this.els.nameHelper.textContent = 'Enter your name to join this room directly.';
+        this.els.openJoinBtnText.textContent = `Join Room ${code}`;
+        this.els.headerStatusText.textContent = `Invite • Room ${code}`;
+
+        if (!this.els.nameInput.value.trim())
+        {
+            this.els.nameInput.focus();
+        }
+    }
+
+    _clearInvitedRoom ()
+    {
+        this.invitedRoomCode = null;
+        clearRoomCodeFromUrl();
+        this.els.inviteBanner.classList.add('is-hidden');
+        this.els.createRoomBtn.classList.remove('is-hidden');
+        this.els.nameHelper.textContent = 'Hosting a room does not need a name. The host does not play.';
+        this.els.openJoinBtnText.textContent = 'Join a Room';
+        if (this.currentView === 'home')
+        {
+            this.els.headerStatusText.textContent = 'Lobby';
+        }
+    }
+
+    async _handleJoinInvitedRoom ()
+    {
+        if (this.busy || !this.invitedRoomCode)
+        {
+            return;
+        }
+
+        const name = this._getValidatedName();
+        if (!name)
+        {
+            return;
+        }
+
+        const code = this.invitedRoomCode;
+        this._clearAlert();
+        this._setBusy(true, 'joining', code);
+
+        try
+        {
+            await this.roomManager.joinRoom(code, name);
+            this._clearInvitedRoom();
+        }
+        catch (err)
+        {
+            this._setAlert(err?.message || `No live room found with code ${code}.`, 'error');
+        }
+        finally
+        {
+            this._setBusy(false);
         }
     }
 
@@ -614,6 +1070,7 @@ export class LobbyUI
         try
         {
             await this.roomManager.joinRoom(code, name);
+            this._clearInvitedRoom();
         }
         catch (err)
         {
@@ -654,6 +1111,74 @@ export class LobbyUI
         {
             this.els.copyCodeBtn.textContent = 'Copy Code';
         }, 1600);
+    }
+
+    async _handleCopyLink (buttonEl)
+    {
+        const code = this.roomManager.code;
+        if (!code || !buttonEl)
+        {
+            return;
+        }
+
+        const url = buildRoomJoinUrl(code);
+        try
+        {
+            if (navigator.clipboard && navigator.clipboard.writeText)
+            {
+                await navigator.clipboard.writeText(url);
+            }
+            buttonEl.textContent = 'Link Copied!';
+        }
+        catch (_)
+        {
+            buttonEl.textContent = `Room ${code}`;
+        }
+
+        clearTimeout(this.copyLinkTimer);
+        this.copyLinkTimer = setTimeout(() =>
+        {
+            this.els.copyLinkBtn.textContent = 'Copy Link';
+            this.els.qrModalCopyLinkBtn.textContent = 'Copy Link';
+        }, 1600);
+    }
+
+    async _updateRoomQr (code)
+    {
+        if (!code || this._lastQrCode === code)
+        {
+            return;
+        }
+
+        this._lastQrCode = code;
+        try
+        {
+            const { svg, joinUrl } = await renderRoomQrSvg(code);
+            if (this._lastQrCode !== code)
+            {
+                return;
+            }
+            this._lastQrUrl = joinUrl;
+            this.els.ticketQrSvg.innerHTML = svg;
+            this.els.qrModalSvg.innerHTML = svg;
+            this.els.qrModalCode.textContent = `Room ${code}`;
+            this.els.qrModalUrl.textContent = joinUrl;
+            this.els.qrModalLocalTip.classList.toggle('is-hidden', !isLocalhostOrigin());
+        }
+        catch (err)
+        {
+            console.error('[LobbyUI] Failed to render QR code:', err);
+        }
+    }
+
+    _openQrModal ()
+    {
+        if (!this.roomManager.code)
+        {
+            return;
+        }
+        this._updateRoomQr(this.roomManager.code);
+        this.els.qrModal.classList.remove('is-hidden');
     }
 
     _getOrCreateStagePosition (playerId)
@@ -720,9 +1245,23 @@ export class LobbyUI
             ? `Host • Room ${state.code}`
             : `Room ${state.code}`;
 
-        // Round selector & categories (host only) vs read-only round info (players)
+        // Round selector, categories & price range (host only) vs read-only round info (players)
+        const showQr = isHost && isOnline && Boolean(state.code);
+        this.els.ticketQrBtn.classList.toggle('is-hidden', !showQr);
+        this.els.copyLinkBtn.classList.toggle('is-hidden', !showQr);
+        if (showQr)
+        {
+            this._updateRoomQr(state.code);
+        }
+        else
+        {
+            this.els.qrModal.classList.add('is-hidden');
+        }
+
+        this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
         this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
         this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds`;
 
@@ -749,8 +1288,51 @@ export class LobbyUI
                 }
             }
 
+            const priceRange = state.priceRange || {
+                min: GLOBAL_PRICE_BOUNDS.min,
+                max: GLOBAL_PRICE_BOUNDS.max,
+                boundsMin: GLOBAL_PRICE_BOUNDS.min,
+                boundsMax: GLOBAL_PRICE_BOUNDS.max,
+                isCustom: false
+            };
+            this._lastPriceRange = priceRange;
+
+            this.els.priceRangeText.textContent = `${formatEuro(priceRange.min)} – ${formatEuro(priceRange.max)}`;
+            this.els.priceBoundMinText.textContent = formatEuro(priceRange.boundsMin);
+            this.els.priceBoundMaxText.textContent = formatEuro(priceRange.boundsMax);
+
+            if (document.activeElement !== this.els.priceMinInput)
+            {
+                this.els.priceMinInput.value = String(priceRange.min);
+            }
+            if (document.activeElement !== this.els.priceMaxInput)
+            {
+                this.els.priceMaxInput.value = String(priceRange.max);
+            }
+
+            const singlePrice = priceRange.boundsMax <= priceRange.boundsMin;
+            this.els.priceMinSlider.disabled = singlePrice;
+            this.els.priceMaxSlider.disabled = singlePrice;
+
+            const minStep = singlePrice
+                ? 0
+                : priceToSliderStep(priceRange.min, priceRange.boundsMin, priceRange.boundsMax);
+            const maxStep = singlePrice
+                ? PRICE_SLIDER_STEPS
+                : priceToSliderStep(priceRange.max, priceRange.boundsMin, priceRange.boundsMax);
+
+            this.els.priceMinSlider.value = String(minStep);
+            this.els.priceMaxSlider.value = String(maxStep);
+            this.els.priceMinSlider.style.zIndex = minStep > PRICE_SLIDER_STEPS - 100 ? '4' : '2';
+
+            const leftPct = (minStep / PRICE_SLIDER_STEPS) * 100;
+            const rightPct = (maxStep / PRICE_SLIDER_STEPS) * 100;
+            this.els.priceSliderFill.style.left = `${leftPct}%`;
+            this.els.priceSliderFill.style.width = `${Math.max(0, rightPct - leftPct)}%`;
+
             const avail = state.availableListingCount ?? 0;
-            this.els.catAvailText.textContent = `${avail} unused ${avail === 1 ? 'listing' : 'listings'} (last updated on ${LISTINGS_LAST_UPDATED})`;
+            const availWord = avail === 1 ? 'listing' : 'listings';
+            this.els.roomAvailText.textContent = `${avail} unused ${availWord}`;
             this.els.launchGameBtn.disabled = avail === 0;
         }
 
@@ -894,11 +1476,19 @@ export class LobbyUI
         if (busy && mode === 'joining')
         {
             this.els.joinSubmitBtnText.textContent = `Joining Room ${code}...`;
+            if (this.invitedRoomCode)
+            {
+                this.els.openJoinBtnText.textContent = `Joining Room ${code}...`;
+            }
         }
         else
         {
             this.els.joinSubmitBtnText.textContent = 'Join Room';
+            this.els.openJoinBtnText.textContent = this.invitedRoomCode
+                ? `Join Room ${this.invitedRoomCode}`
+                : 'Join a Room';
         }
+        this.els.cancelInviteBtn.disabled = busy;
     }
 
     _setAlert (message, type = 'error')

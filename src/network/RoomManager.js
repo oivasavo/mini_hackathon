@@ -223,6 +223,24 @@ export class RoomManager
         return this.engine.setAllCategories(enabled);
     }
 
+    setPriceRange (minPrice, maxPrice)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setPriceRange(minPrice, maxPrice);
+    }
+
+    resetPriceRange ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.resetPriceRange();
+    }
+
     launchGame ()
     {
         if (this.role !== 'host' || !this.engine)

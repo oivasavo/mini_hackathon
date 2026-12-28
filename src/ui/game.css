@@ -65,6 +65,27 @@
     border-color: var(--tori-red-tint);
 }
 
+.tori-nav-pill--qr {
+    appearance: none;
+    font: inherit;
+    cursor: default;
+    touch-action: manipulation;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.tori-nav-pill--qr.is-qr-enabled {
+    cursor: pointer;
+}
+
+.tori-nav-pill--qr.is-qr-enabled:hover {
+    background: var(--tori-red-tint);
+    border-color: var(--tori-red);
+}
+
+.tori-nav-pill--qr.is-qr-enabled:active {
+    transform: scale(0.97);
+}
+
 /* Waiting Area Host Round Selector & Empty State (extends lobby.css) */
 .tori-ticket-top-row {
     display: flex;
@@ -220,7 +241,7 @@
     margin-top: 10px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
     font-size: 12px;
     color: var(--tori-muted);
@@ -240,6 +261,162 @@
 
 .tori-cat-all-btn:hover {
     text-decoration: underline;
+}
+
+/* Host Price Range Controls */
+.tori-price-inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: end;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.tori-price-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.tori-price-field-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--tori-muted);
+}
+
+.tori-price-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.tori-price-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1.5px solid #dfd0d2;
+    border-radius: 10px;
+    background: #ffffff;
+    color: var(--tori-ink);
+    font-size: 14px;
+    font-weight: 800;
+    padding: 8px 26px 8px 10px;
+    outline: none;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tori-price-input:focus {
+    border-color: var(--tori-red);
+    box-shadow: 0 0 0 3px rgba(230, 50, 59, 0.14);
+}
+
+.tori-price-currency {
+    position: absolute;
+    right: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--tori-muted);
+    pointer-events: none;
+}
+
+.tori-price-dash {
+    padding-bottom: 9px;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--tori-muted);
+}
+
+.tori-range-slider {
+    position: relative;
+    height: 28px;
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+}
+
+.tori-range-track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: #ebd7d9;
+}
+
+.tori-range-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: var(--tori-red);
+}
+
+.tori-range-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    background: none;
+    appearance: none;
+    -webkit-appearance: none;
+    pointer-events: none;
+    touch-action: manipulation;
+}
+
+.tori-range-input--min {
+    z-index: 2;
+}
+
+.tori-range-input--max {
+    z-index: 3;
+}
+
+.tori-range-input::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2.5px solid var(--tori-red);
+    box-shadow: 0 2px 6px rgba(156, 21, 29, 0.25);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: transform 0.12s ease;
+}
+
+.tori-range-input::-webkit-slider-thumb:hover,
+.tori-range-input::-webkit-slider-thumb:active {
+    transform: scale(1.12);
+}
+
+.tori-range-input::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2.5px solid var(--tori-red);
+    box-shadow: 0 2px 6px rgba(156, 21, 29, 0.25);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: transform 0.12s ease;
+}
+
+.tori-range-input:disabled::-webkit-slider-thumb,
+.tori-range-input:disabled::-moz-range-thumb {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.tori-range-bounds {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--tori-muted);
 }
 
 .tori-guest-meta {

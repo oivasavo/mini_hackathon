@@ -123,11 +123,18 @@ export const LISTING_TEMPLATES = [
  * Randomly picks up to `roundCount` unique listings from `selectedCategories`,
  * excluding any listing IDs already used in this room (`usedListingIds`).
  */
-export function pickRoundListings (roundCount, selectedCategories = ALL_CATEGORIES, usedListingIds = new Set())
+export function pickRoundListings (roundCount, selectedCategories = ALL_CATEGORIES, usedListingIds = new Set(), priceRange = null)
 {
     const allowedSet = new Set(selectedCategories);
+    const minPrice = Number.isFinite(priceRange?.min) ? priceRange.min : null;
+    const maxPrice = Number.isFinite(priceRange?.max) ? priceRange.max : null;
     const pool = LISTING_TEMPLATES
-        .filter((item) => allowedSet.has(item.category) && !usedListingIds.has(item.id))
+        .filter((item) =>
+            allowedSet.has(item.category)
+            && !usedListingIds.has(item.id)
+            && (minPrice === null || item.price >= minPrice)
+            && (maxPrice === null || item.price <= maxPrice)
+        )
         .map((item) => ({ ...item }));
 
     // Fisher-Yates shuffle
