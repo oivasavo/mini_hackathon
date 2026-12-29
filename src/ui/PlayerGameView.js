@@ -3,6 +3,7 @@ import './quiplash.css';
 import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
 import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
+import { setListingImage } from './listingImage';
 
 const PLAYER_PHASE_TITLES = {
     part1: 'Title',
@@ -523,19 +524,7 @@ export class PlayerGameView
 
         const listing = state.listing || {};
         this.els.clueHeadline.textContent = listing.headline || '';
-
-        if (listing.image)
-        {
-            if (this.els.clueImage.getAttribute('src') !== listing.image)
-            {
-                this.els.clueImage.src = listing.image;
-            }
-            this.els.clueImage.classList.remove('is-hidden');
-        }
-        else
-        {
-            this.els.clueImage.classList.add('is-hidden');
-        }
+        setListingImage(this.els.clueImage, null, listing.image);
 
         if (listing.description)
         {
