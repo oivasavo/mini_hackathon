@@ -196,6 +196,15 @@ export class RoomManager
 
     // ---- Host-only controls ----
 
+    setGameMode (mode)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setGameMode(mode);
+    }
+
     setTotalRounds (count)
     {
         if (this.role !== 'host' || !this.engine)
@@ -354,6 +363,62 @@ export class RoomManager
             type: 'KEEP_GUESS',
             code: this.code,
             playerId: this.localPlayerId
+        });
+    }
+
+    setDraftTitle (title)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'DRAFT_TITLE',
+            code: this.code,
+            playerId: this.localPlayerId,
+            title
+        });
+    }
+
+    submitTitle (title)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SUBMIT_TITLE',
+            code: this.code,
+            playerId: this.localPlayerId,
+            title
+        });
+    }
+
+    setDraftVote (choiceId)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'DRAFT_VOTE',
+            code: this.code,
+            playerId: this.localPlayerId,
+            choiceId
+        });
+    }
+
+    lockVote (choiceId)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'LOCK_VOTE',
+            code: this.code,
+            playerId: this.localPlayerId,
+            choiceId
         });
     }
 
@@ -660,6 +725,22 @@ export class RoomManager
                 {
                     this.engine.keepGuess(msg.playerId || boundPlayerId);
                 }
+                else if (msg.type === 'DRAFT_TITLE')
+                {
+                    this.engine.setDraftTitle(msg.playerId || boundPlayerId, msg.title);
+                }
+                else if (msg.type === 'SUBMIT_TITLE')
+                {
+                    this.engine.submitTitle(msg.playerId || boundPlayerId, msg.title);
+                }
+                else if (msg.type === 'DRAFT_VOTE')
+                {
+                    this.engine.setDraftVote(msg.playerId || boundPlayerId, msg.choiceId);
+                }
+                else if (msg.type === 'LOCK_VOTE')
+                {
+                    this.engine.lockVote(msg.playerId || boundPlayerId, msg.choiceId);
+                }
                 else if (msg.type === 'LEAVE')
                 {
                     const pid = msg.playerId || boundPlayerId;
@@ -763,6 +844,22 @@ export class RoomManager
             else if (msg.type === 'KEEP_GUESS')
             {
                 this.engine.keepGuess(msg.playerId);
+            }
+            else if (msg.type === 'DRAFT_TITLE')
+            {
+                this.engine.setDraftTitle(msg.playerId, msg.title);
+            }
+            else if (msg.type === 'SUBMIT_TITLE')
+            {
+                this.engine.submitTitle(msg.playerId, msg.title);
+            }
+            else if (msg.type === 'DRAFT_VOTE')
+            {
+                this.engine.setDraftVote(msg.playerId, msg.choiceId);
+            }
+            else if (msg.type === 'LOCK_VOTE')
+            {
+                this.engine.lockVote(msg.playerId, msg.choiceId);
             }
             else if (msg.type === 'LEAVE')
             {

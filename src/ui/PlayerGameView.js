@@ -2,12 +2,15 @@ import './game.css';
 import './quiplash.css';
 import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
 import { PART_MAX_POINTS, formatAccuracyLabel } from '../game/scoring';
+import { SCAMMERS_MAX_TITLE_LENGTH, SCAMMERS_POINTS } from '../game/scammersTitles';
 import { soundFX } from '../audio/SoundFX';
 
 const PLAYER_PHASE_TITLES = {
     part1: 'Title',
     part2: 'Image',
-    part3: 'Description'
+    part3: 'Description',
+    write: 'Write a Title',
+    vote: 'Pick the Real Title'
 };
 
 function escapeHtml (str)
@@ -31,6 +34,8 @@ export class PlayerGameView
 
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastVoteRenderKey = null;
+        this._selectedVoteChoiceId = null;
         this._noticeTimer = null;
         this._rafId = null;
         this._timerSync = null;
@@ -50,6 +55,8 @@ export class PlayerGameView
         this.root.classList.add('is-hidden');
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastVoteRenderKey = null;
+        this._selectedVoteChoiceId = null;
         this._stopSmoothTimer();
     }
 
@@ -96,14 +103,20 @@ export class PlayerGameView
             }
         }
 
-        const isGuessing = state.phase === 'part1' || state.phase === 'part2' || state.phase === 'part3';
+        const isGuessing = (
+            state.phase === 'part1'
+            || state.phase === 'part2'
+            || state.phase === 'part3'
+            || state.phase === 'write'
+            || state.phase === 'vote'
+        );
         const isCountdown = state.phase === 'countdown';
         const isResults = state.phase === 'round_results';
         const isGameOver = state.phase === 'game_over';
 
         // Update player's live animated Quiplash mascot & mood without restarting animations
         let myMood = 'idle';
-        if (isGuessing && me.hasGuessed)
+        if (isGuessing && (me.hasGuessed || (state.phase === 'vote' && me.isExactPart1)))
         {
             myMood = 'happy';
         }
@@ -200,6 +213,9 @@ export class PlayerGameView
 
                             <!-- Compact Listing Clue -->
                             <div class="tori-player-clue">
+                                <div class="tori-player-clue-meta is-hidden" data-el="clueCategoryWrap">
+                                    <span class="tori-cat-tag" data-el="clueCategory">Category</span>
+                                </div>
                                 <div class="tori-player-clue-headline" data-el="clueHeadline">Headline</div>
                                 <img class="tori-player-clue-img is-hidden" alt="Listing photo" data-el="clueImage" />
                                 <p class="tori-player-clue-desc is-hidden" data-el="clueDescription"></p>
@@ -211,7 +227,7 @@ export class PlayerGameView
                                 <div data-el="savedText">Saved 0 €</div>
                             </div>
 
-                            <!-- Whole-Euro Guess Form (No cents) -->
+                            <!-- Whole-Euro Guess Form (Price Guess mode) -->
                             <form class="tori-guess-form" data-el="guessForm" novalidate>
                                 <div class="tori-euro-input-wrap">
                                     <input
@@ -231,6 +247,51 @@ export class PlayerGameView
                                     <span data-el="submitGuessLabel">Guess</span>
                                 </button>
                             </form>
+
+                            <!-- Scammers' Titles Part 1: Title Input Form -->
+                            <form class="tori-guess-form is-hidden" data-el="titleForm" novalidate>
+                                <div class="tori-title-input-wrap">
+                                    <input
+                                        id="toripeli-title-input"
+                                        class="tori-input tori-input--title"
+                                        type="text"
+                                        maxlength="${SCAMMERS_MAX_TITLE_LENGTH}"
+                                        autocomplete="off"
+                                        placeholder="Guess the real title or write a convincing fake..."
+                                        data-el="titleInput"
+                                    />
+                                </div>
+                                <div class="tori-alert tori-alert--error is-hidden" data-el="titleInputError"></div>
+                                <button type="submit" class="tori-btn tori-btn--primary tori-btn--launch" data-el="submitTitleBtn">
+                                    <span data-el="submitTitleLabel">Submit Title</span>
+                                </button>
+                            </form>
+
+                            <!-- Scammers' Titles Part 2: Pick & Lock In Vote -->
+                            <div class="tori-vote-stage is-hidden" data-el="voteStage">
+                                <div class="tori-exact-sitout is-hidden" data-el="exactSitOutBox">
+                                    <div class="tori-exact-sitout-icon">🎯</div>
+                                    <h3>You nailed the title!</h3>
+                                    <div class="tori-exact-sitout-pts">+${SCAMMERS_POINTS.exactGuess} pts</div>
+                                    <p>Sit back while the other players try to spot the real title.</p>
+                                    <div class="tori-waiting-banner" style="margin-top: 12px;">
+                                        <span class="tori-pulse-dot" aria-hidden="true"></span>
+                                        <span>Waiting for votes</span>
+                                    </div>
+                                </div>
+
+                                <div class="tori-vote-picker is-hidden" data-el="votePickerBox">
+                                    <div class="tori-vote-prompt" data-el="votePrompt">Tap the real Tori listing title, then lock it in:</div>
+                                    <div class="tori-vote-list" data-el="voteChoicesList"></div>
+                                    <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="lockVoteBtn" disabled>
+                                        Lock In Vote
+                                    </button>
+                                    <div class="tori-saved-box is-hidden" data-el="voteLockedBanner">
+                                        <span class="tori-saved-check">✓</span>
+                                        <div data-el="voteLockedText">Vote locked in!</div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -243,8 +304,8 @@ export class PlayerGameView
                                 </span>
                             </div>
                             <span class="tori-personal-kicker" data-el="resRoundLabel">1/3</span>
-                            <div class="tori-personal-actual">
-                                Price: <strong data-el="resActualPrice">0 €</strong>
+                            <div class="tori-personal-actual" data-el="resActualWrap">
+                                <span data-el="resActualPrefix">Price:</span> <strong data-el="resActualPrice">0 €</strong>
                             </div>
                             <div class="tori-personal-accuracy is-hidden" data-el="resAccuracyLabel"></div>
                             <div class="tori-personal-points-earned" data-el="resPointsEarned">+0 pts</div>
@@ -253,6 +314,7 @@ export class PlayerGameView
 
                         <div class="tori-own-guesses-card">
                             <div class="tori-own-guesses-grid" data-el="ownGuessesGrid"></div>
+                            <div class="tori-scammers-personal-breakdown is-hidden" data-el="scammersResultBreakdown"></div>
                         </div>
 
                         <div class="tori-own-total-bar">
@@ -323,6 +385,8 @@ export class PlayerGameView
             timerValue: q('[data-el="timerValue"]'),
             timerFill: q('[data-el="timerFill"]'),
 
+            clueCategoryWrap: q('[data-el="clueCategoryWrap"]'),
+            clueCategory: q('[data-el="clueCategory"]'),
             clueHeadline: q('[data-el="clueHeadline"]'),
             clueImage: q('[data-el="clueImage"]'),
             clueDescription: q('[data-el="clueDescription"]'),
@@ -336,13 +400,30 @@ export class PlayerGameView
             submitGuessBtn: q('[data-el="submitGuessBtn"]'),
             submitGuessLabel: q('[data-el="submitGuessLabel"]'),
 
+            titleForm: q('[data-el="titleForm"]'),
+            titleInput: q('[data-el="titleInput"]'),
+            titleInputError: q('[data-el="titleInputError"]'),
+            submitTitleBtn: q('[data-el="submitTitleBtn"]'),
+            submitTitleLabel: q('[data-el="submitTitleLabel"]'),
+
+            voteStage: q('[data-el="voteStage"]'),
+            exactSitOutBox: q('[data-el="exactSitOutBox"]'),
+            votePickerBox: q('[data-el="votePickerBox"]'),
+            votePrompt: q('[data-el="votePrompt"]'),
+            voteChoicesList: q('[data-el="voteChoicesList"]'),
+            lockVoteBtn: q('[data-el="lockVoteBtn"]'),
+            voteLockedBanner: q('[data-el="voteLockedBanner"]'),
+            voteLockedText: q('[data-el="voteLockedText"]'),
+
             resultsView: q('[data-el="resultsView"]'),
             resRoundLabel: q('[data-el="resRoundLabel"]'),
+            resActualPrefix: q('[data-el="resActualPrefix"]'),
             resActualPrice: q('[data-el="resActualPrice"]'),
             resAccuracyLabel: q('[data-el="resAccuracyLabel"]'),
             resPointsEarned: q('[data-el="resPointsEarned"]'),
             resClosestBonus: q('[data-el="resClosestBonus"]'),
             ownGuessesGrid: q('[data-el="ownGuessesGrid"]'),
+            scammersResultBreakdown: q('[data-el="scammersResultBreakdown"]'),
             resTotalPoints: q('[data-el="resTotalPoints"]'),
 
             gameOverView: q('[data-el="gameOverView"]'),
@@ -398,6 +479,61 @@ export class PlayerGameView
             this.els.priceInput.value = '';
             soundFX.playGuess();
             this.roomManager.submitGuess(Number.parseInt(raw, 10));
+        });
+
+        this.els.titleInput.addEventListener('input', () =>
+        {
+            this.els.titleInputError.classList.add('is-hidden');
+            // Sync draft title to host so unsubmitted text auto-saves on timeout
+            this.roomManager.setDraftTitle(this.els.titleInput.value);
+        });
+
+        this.els.titleForm.addEventListener('submit', (event) =>
+        {
+            event.preventDefault();
+            const raw = this.els.titleInput.value.replace(/\s+/g, ' ').trim();
+            if (!raw)
+            {
+                this.els.titleInputError.textContent = 'Please enter a title first.';
+                this.els.titleInputError.classList.remove('is-hidden');
+                this.els.titleInput.focus();
+                return;
+            }
+            this.els.titleInputError.classList.add('is-hidden');
+            this.els.titleInput.value = '';
+            soundFX.playGuess();
+            this.roomManager.submitTitle(raw);
+        });
+
+        this.els.voteChoicesList.addEventListener('click', (event) =>
+        {
+            const btn = event.target.closest('[data-choice-id]');
+            if (!btn || btn.disabled)
+            {
+                return;
+            }
+            const choiceId = btn.getAttribute('data-choice-id');
+            if (!choiceId)
+            {
+                return;
+            }
+            this._selectedVoteChoiceId = choiceId;
+            for (const item of this.els.voteChoicesList.querySelectorAll('[data-choice-id]'))
+            {
+                item.classList.toggle('is-selected', item.getAttribute('data-choice-id') === choiceId);
+            }
+            this.els.lockVoteBtn.disabled = false;
+            this.roomManager.setDraftVote(choiceId);
+        });
+
+        this.els.lockVoteBtn.addEventListener('click', () =>
+        {
+            if (!this._selectedVoteChoiceId || this.els.lockVoteBtn.disabled)
+            {
+                return;
+            }
+            soundFX.playGuess();
+            this.roomManager.lockVote(this._selectedVoteChoiceId);
         });
     }
 
@@ -481,22 +617,26 @@ export class PlayerGameView
         if (state.phase === 'countdown')
         {
             this._stopSmoothTimer();
+            this._lastVoteRenderKey = null;
+            this._selectedVoteChoiceId = null;
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.guessingBody.classList.add('is-hidden');
 
-            if (state.nextPhase === 'part1')
+            if (state.nextPhase === 'part1' || state.nextPhase === 'write')
             {
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
-                this.els.countdownLabel.textContent = 'Title';
+                this.els.countdownLabel.textContent = state.nextPhase === 'write' ? 'Write a Title' : 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
                 this.els.countdownNum.classList.remove('is-hidden');
             }
             else
             {
-                // Between parts of one round: NO timer number, just huge hint name
-                const nextLabel = state.nextPhase === 'part3' ? 'Description' : 'Image';
+                // Between parts of one round: NO timer number, just huge phase name
+                let nextLabel = 'Image';
+                if (state.nextPhase === 'part3') nextLabel = 'Description';
+                else if (state.nextPhase === 'vote') nextLabel = 'Pick the Real Title';
                 this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
@@ -508,12 +648,17 @@ export class PlayerGameView
         this.els.countdownBox.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-hidden');
 
+        const isScammers = state.gameMode === 'scammers_titles';
         const phaseKey = `${state.currentRound}-${state.phase}`;
         if (this._lastPhaseKey !== phaseKey)
         {
             this._lastPhaseKey = phaseKey;
+            this._lastVoteRenderKey = null;
+            this._selectedVoteChoiceId = null;
             this.els.priceInput.value = '';
             this.els.inputError.classList.add('is-hidden');
+            this.els.titleInput.value = '';
+            this.els.titleInputError.classList.add('is-hidden');
         }
 
         this.els.roundText.textContent = `${state.currentRound}/${state.totalRounds}`;
@@ -526,7 +671,25 @@ export class PlayerGameView
         this._startSmoothTimer(state.timeRemainingMs, state.phaseDurationMs, state.paused);
 
         const listing = state.listing || {};
-        this.els.clueHeadline.textContent = listing.headline || '';
+        if (isScammers && listing.category)
+        {
+            this.els.clueCategory.textContent = listing.category;
+            this.els.clueCategoryWrap.classList.remove('is-hidden');
+        }
+        else
+        {
+            this.els.clueCategoryWrap.classList.add('is-hidden');
+        }
+
+        if (listing.headline)
+        {
+            this.els.clueHeadline.textContent = listing.headline;
+            this.els.clueHeadline.classList.remove('is-hidden');
+        }
+        else
+        {
+            this.els.clueHeadline.classList.add('is-hidden');
+        }
 
         if (listing.image)
         {
@@ -553,6 +716,99 @@ export class PlayerGameView
 
         const cr = me.currentRound || {};
         const disabled = Boolean(state.paused);
+
+        if (state.phase === 'write')
+        {
+            this.els.guessForm.classList.add('is-hidden');
+            this.els.voteStage.classList.add('is-hidden');
+            this.els.titleForm.classList.remove('is-hidden');
+
+            this.els.maxPointsText.textContent = `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+            this.els.titleInput.disabled = disabled;
+            this.els.submitTitleBtn.disabled = disabled;
+
+            if (cr.titleSubmitted && cr.titleText)
+            {
+                this.els.savedBox.classList.remove('is-hidden');
+                this.els.savedText.textContent = `Saved: “${cr.titleText}”`;
+                this.els.submitTitleLabel.textContent = 'Update Title';
+            }
+            else
+            {
+                this.els.savedBox.classList.add('is-hidden');
+                this.els.submitTitleLabel.textContent = 'Submit Title';
+            }
+            return;
+        }
+
+        if (state.phase === 'vote')
+        {
+            this.els.guessForm.classList.add('is-hidden');
+            this.els.titleForm.classList.add('is-hidden');
+            this.els.savedBox.classList.add('is-hidden');
+            this.els.voteStage.classList.remove('is-hidden');
+
+            this.els.maxPointsText.textContent = `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+
+            if (me.isExactPart1)
+            {
+                this.els.exactSitOutBox.classList.remove('is-hidden');
+                this.els.votePickerBox.classList.add('is-hidden');
+                return;
+            }
+
+            this.els.exactSitOutBox.classList.add('is-hidden');
+            this.els.votePickerBox.classList.remove('is-hidden');
+
+            const choices = Array.isArray(state.voteChoices) ? state.voteChoices : [];
+            const isLocked = Boolean(cr.voteLocked);
+            const serverSelected = cr.voteChoiceId || cr.draftVoteChoiceId || null;
+            if (isLocked || (!this._selectedVoteChoiceId && serverSelected))
+            {
+                this._selectedVoteChoiceId = serverSelected;
+            }
+            const activeSelectedId = this._selectedVoteChoiceId;
+
+            const voteRenderKey = `${disabled}|${isLocked}|${activeSelectedId || ''}|${choices.map((c) => `${c.id}:${c.text}`).join('|')}`;
+            if (this._lastVoteRenderKey !== voteRenderKey)
+            {
+                this._lastVoteRenderKey = voteRenderKey;
+                this.els.voteChoicesList.innerHTML = choices.map((c) =>
+                {
+                    const isSelected = c.id === activeSelectedId;
+                    const cls = `tori-vote-option ${isSelected ? 'is-selected' : ''} ${isLocked && isSelected ? 'is-locked' : ''}`;
+                    return `
+                        <button
+                            type="button"
+                            class="${cls}"
+                            data-choice-id="${escapeHtml(c.id)}"
+                            ${(disabled || isLocked) ? 'disabled' : ''}
+                        >
+                            <span class="tori-vote-option-text">${escapeHtml(c.text)}</span>
+                            <span class="tori-vote-option-mark" aria-hidden="true">${isSelected ? '✓' : ''}</span>
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            this.els.lockVoteBtn.classList.toggle('is-hidden', isLocked);
+            this.els.lockVoteBtn.disabled = disabled || isLocked || !activeSelectedId;
+            this.els.voteLockedBanner.classList.toggle('is-hidden', !isLocked);
+            if (isLocked)
+            {
+                const lockedChoice = choices.find((c) => c.id === activeSelectedId);
+                this.els.voteLockedText.textContent = lockedChoice
+                    ? `Locked in: “${lockedChoice.text}”`
+                    : 'Vote locked in!';
+            }
+            return;
+        }
+
+        // Price Guess mode (part1, part2, part3)
+        this.els.guessForm.classList.remove('is-hidden');
+        this.els.titleForm.classList.add('is-hidden');
+        this.els.voteStage.classList.add('is-hidden');
+
         this.els.priceInput.disabled = disabled;
         this.els.submitGuessBtn.disabled = disabled;
 
@@ -590,8 +846,86 @@ export class PlayerGameView
     _renderRoundResults (state, me)
     {
         const res = me.lastRoundResult;
+        const isScammers = state.gameMode === 'scammers_titles' || res?.gameMode === 'scammers_titles';
         this.els.resRoundLabel.textContent = `${state.currentRound}/${state.totalRounds}`;
         this.els.resTotalPoints.textContent = `${me.totalPoints} pts`;
+
+        if (isScammers)
+        {
+            this.els.ownGuessesGrid.classList.add('is-hidden');
+            this.els.scammersResultBreakdown.classList.remove('is-hidden');
+            this.els.resActualPrefix.textContent = 'Real title:';
+            this.els.resActualPrice.textContent = res?.headline || state.listing?.headline || '—';
+            this.els.resAccuracyLabel.classList.add('is-hidden');
+            this.els.resClosestBonus.classList.add('is-hidden');
+
+            if (!res)
+            {
+                this.els.resPointsEarned.textContent = '+0 pts';
+                this.els.scammersResultBreakdown.innerHTML = '<div class="tori-scammers-res-row"><span>Joined mid-round</span></div>';
+                return;
+            }
+
+            this.els.resPointsEarned.textContent = `+${res.pointsEarned} pts`;
+
+            let part1Detail = 'No title submitted';
+            let part1Pts = 0;
+            if (res.isExactGuess)
+            {
+                part1Detail = `🎯 “${escapeHtml(res.submittedTitle)}” — Correct enough!`;
+                part1Pts = res.exactPoints;
+            }
+            else if (res.submittedTitle)
+            {
+                const fooledNames = res.fooledVoterNames || [];
+                part1Detail = fooledNames.length > 0
+                    ? `“${escapeHtml(res.submittedTitle)}” — Fooled ${escapeHtml(fooledNames.join(', '))}`
+                    : `“${escapeHtml(res.submittedTitle)}” — Fooled nobody`;
+                part1Pts = res.bluffPoints;
+            }
+
+            let part2Detail = 'No vote submitted';
+            let part2Pts = 0;
+            if (res.isExactGuess)
+            {
+                part2Detail = 'Sat out Part 2 (already guessed right!)';
+            }
+            else if (res.votedTitle)
+            {
+                if (res.votedIsReal)
+                {
+                    part2Detail = `✓ Picked the real title!`;
+                    part2Pts = res.votePoints;
+                }
+                else
+                {
+                    const authors = (res.votedAuthorNames || []).join(' & ');
+                    part2Detail = `Picked “${escapeHtml(res.votedTitle)}” — fooled by ${escapeHtml(authors || 'another player')}`;
+                }
+            }
+
+            this.els.scammersResultBreakdown.innerHTML = `
+                <div class="tori-scammers-res-row">
+                    <div>
+                        <div class="tori-scammers-res-label">Part 1 • Your Title</div>
+                        <div class="tori-scammers-res-detail">${part1Detail}</div>
+                    </div>
+                    <span class="tori-own-guess-pts ${part1Pts > 0 ? '' : 'is-zero'}">+${part1Pts} pts</span>
+                </div>
+                <div class="tori-scammers-res-row">
+                    <div>
+                        <div class="tori-scammers-res-label">Part 2 • Your Vote</div>
+                        <div class="tori-scammers-res-detail">${part2Detail}</div>
+                    </div>
+                    <span class="tori-own-guess-pts ${part2Pts > 0 ? '' : 'is-zero'}">+${part2Pts} pts</span>
+                </div>
+            `;
+            return;
+        }
+
+        this.els.ownGuessesGrid.classList.remove('is-hidden');
+        this.els.scammersResultBreakdown.classList.add('is-hidden');
+        this.els.resActualPrefix.textContent = 'Price:';
 
         if (!res)
         {
@@ -666,6 +1000,32 @@ export class PlayerGameView
         const fmt = (v) => (v !== null && v !== undefined ? `${v} €` : '—');
         this.els.myHistoryList.innerHTML = history.map((h) =>
         {
+            if (h.gameMode === 'scammers_titles')
+            {
+                const summaryParts = [];
+                if (h.isExactGuess)
+                {
+                    summaryParts.push(`🎯 Exact hit (+${h.exactPoints})`);
+                }
+                else
+                {
+                    if (h.submittedTitle)
+                    {
+                        summaryParts.push(`Fooled ${h.fooledCount || 0}`);
+                    }
+                    summaryParts.push(h.votedIsReal ? 'Picked real (+100)' : (h.votedTitle ? 'Fooled' : 'No vote'));
+                }
+                return `
+                    <div class="tori-history-row">
+                        <div>
+                            <div class="tori-history-title">${h.roundNumber}. ${escapeHtml(h.headline)}</div>
+                            <div class="tori-history-sub">${escapeHtml(summaryParts.join(' • '))}</div>
+                        </div>
+                        <span class="tori-history-pts">+${h.pointsEarned}</span>
+                    </div>
+                `;
+            }
+
             const acc = h.accuracyLabel ? ` • ${escapeHtml(h.accuracyLabel)}` : '';
             const trophy = h.closestBonusPoints > 0 ? ' 🏆' : '';
             return `

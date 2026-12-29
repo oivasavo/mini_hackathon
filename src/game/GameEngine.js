@@ -6,6 +6,14 @@ import {
     formatAccuracyLabel,
     isValidScoringMode
 } from './scoring.js';
+import {
+    DEFAULT_GAME_MODE,
+    SCAMMERS_POINTS,
+    buildVotingChoices,
+    calculateScammersRoundScores,
+    isValidGameMode,
+    sanitizeSubmittedTitle
+} from './scammersTitles.js';
 
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
 
@@ -13,6 +21,8 @@ export const PHASE_DURATIONS_SEC = {
     part1: 20,
     part2: 20,
     part3: 20,
+    write: 40,
+    vote: 25,
     roundStartCountdown: 2,
     betweenHintsCountdown: 1
 };
@@ -27,7 +37,15 @@ function createEmptyRoundGuesses() {
         part3Submitted: false,
         keptPart2: false,
         keptPart3: false,
-        draft: null
+        draft: null,
+        // Scammers' Titles fields
+        titleText: '',
+        titleSubmitted: false,
+        draftTitle: '',
+        isExactPart1: false,
+        voteChoiceId: null,
+        voteLocked: false,
+        draftVoteChoiceId: null
     };
 }
 
@@ -42,8 +60,9 @@ export class GameEngine {
         this.totalRounds = 5;
         this.matchRounds = 5;
         this.currentRound = 0; // 1-based during gameplay
-        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'countdown' | 'round_results' | 'game_over'
-        this.nextPhase = null;  // 'part1' | 'part2' | 'part3' during 'countdown'
+        this.gameMode = DEFAULT_GAME_MODE; // 'price' | 'scammers_titles'
+        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'write' | 'vote' | 'countdown' | 'round_results' | 'game_over'
+        this.nextPhase = null;  // 'part1' | 'part2' | 'part3' | 'write' | 'vote' during 'countdown'
         this.paused = false;
 
         this.selectedCategories = [...ALL_CATEGORIES];
@@ -55,6 +74,8 @@ export class GameEngine {
 
         this.listings = [];
         this.players = []; // Host is NEVER included in this array
+        this.roundChoices = []; // Scammers' Titles Part 2 choices
+        this.exactGuesserIds = new Set(); // Scammers' Titles Part 1 exact guessers
         this.lastRoundSummary = null;
 
         this.phaseDurationMs = 0;
@@ -62,6 +83,18 @@ export class GameEngine {
         this._lastTickAt = 0;
         this._lastBroadcastSec = null;
         this._tickInterval = null;
+    }
+
+    setGameMode(mode) {
+        if (this.phase !== 'waiting' || !isValidGameMode(mode)) {
+            return false;
+        }
+        if (this.gameMode === mode) {
+            return true;
+        }
+        this.gameMode = mode;
+        this._notify();
+        return true;
     }
 
     setTotalRounds(count) {
@@ -223,6 +256,13 @@ export class GameEngine {
 
     getAvailableListingCount() {
         const allowed = new Set(this.selectedCategories);
+        if (this.gameMode === 'scammers_titles') {
+            return LISTING_TEMPLATES.filter(
+                (item) => allowed.has(item.category)
+                    && !this.usedListingIds.has(item.id)
+                    && Boolean(item.image && item.headline)
+            ).length;
+        }
         const { min, max } = this.getEffectivePriceRange();
         return LISTING_TEMPLATES.filter(
             (item) => allowed.has(item.category)
@@ -249,6 +289,19 @@ export class GameEngine {
             existing.id = playerId;
             existing.name = name;
             existing.connected = true;
+
+            if (previousId !== playerId) {
+                if (this.exactGuesserIds.has(previousId)) {
+                    this.exactGuesserIds.delete(previousId);
+                    this.exactGuesserIds.add(playerId);
+                }
+                for (const choice of this.roundChoices) {
+                    const idx = choice.authorIds.indexOf(previousId);
+                    if (idx !== -1) {
+                        choice.authorIds[idx] = playerId;
+                    }
+                }
+            }
 
             this._notify();
             return {
@@ -305,8 +358,25 @@ export class GameEngine {
             return false;
         }
 
-        const { min, max } = this.getEffectivePriceRange();
-        const picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds, { min, max });
+        const isScammers = this.gameMode === 'scammers_titles';
+        let picked;
+        if (isScammers) {
+            const allowed = new Set(this.selectedCategories);
+            const pool = LISTING_TEMPLATES
+                .filter((item) => allowed.has(item.category)
+                    && !this.usedListingIds.has(item.id)
+                    && Boolean(item.image && item.headline))
+                .map((item) => ({ ...item }));
+            for (let i = pool.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+            picked = pool.slice(0, Math.min(this.totalRounds, pool.length));
+        }
+        else {
+            const priceFilter = this.getEffectivePriceRange();
+            picked = pickRoundListings(this.totalRounds, this.selectedCategories, this.usedListingIds, priceFilter);
+        }
         if (picked.length === 0) {
             return false;
         }
@@ -330,11 +400,14 @@ export class GameEngine {
         this.listings = picked;
         this.matchRounds = picked.length;
         this.currentRound = 1;
+        this.roundChoices = [];
+        this.exactGuesserIds = new Set();
         this.lastRoundSummary = null;
         this.paused = false;
 
         // 2, 1 second countdown when launching a new round
-        this._enterPhase('countdown', 'part1', PHASE_DURATIONS_SEC.roundStartCountdown);
+        const firstPhase = isScammers ? 'write' : 'part1';
+        this._enterPhase('countdown', firstPhase, PHASE_DURATIONS_SEC.roundStartCountdown);
         return true;
     }
 
@@ -344,6 +417,8 @@ export class GameEngine {
         this.nextPhase = null;
         this.currentRound = 0;
         this.paused = false;
+        this.roundChoices = [];
+        this.exactGuesserIds = new Set();
         this.lastRoundSummary = null;
         this.listings = [];
         this.players = this.players
@@ -395,13 +470,16 @@ export class GameEngine {
         }
 
         this.currentRound += 1;
+        this.roundChoices = [];
+        this.exactGuesserIds = new Set();
         this.lastRoundSummary = null;
         for (const player of this.players) {
             player.currentRound = createEmptyRoundGuesses();
         }
 
         // 2, 1 second countdown when launching a new round
-        this._enterPhase('countdown', 'part1', PHASE_DURATIONS_SEC.roundStartCountdown);
+        const firstPhase = this.gameMode === 'scammers_titles' ? 'write' : 'part1';
+        this._enterPhase('countdown', firstPhase, PHASE_DURATIONS_SEC.roundStartCountdown);
         return true;
     }
 
@@ -513,6 +591,97 @@ export class GameEngine {
         return false;
     }
 
+    // ---- Scammers' Titles player actions ----
+
+    setDraftTitle(playerId, rawText) {
+        if (this.phase !== 'write' || this.paused) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player) {
+            return false;
+        }
+
+        player.currentRound.draftTitle = sanitizeSubmittedTitle(rawText);
+        return true;
+    }
+
+    submitTitle(playerId, rawText) {
+        if (this.phase !== 'write' || this.paused) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player) {
+            return false;
+        }
+
+        const text = sanitizeSubmittedTitle(rawText);
+        if (!text) {
+            return false;
+        }
+
+        player.currentRound.titleText = text;
+        player.currentRound.titleSubmitted = true;
+        player.currentRound.draftTitle = '';
+
+        if (!this._checkAllGuessedEndPart()) {
+            this._notify();
+        }
+        return true;
+    }
+
+    setDraftVote(playerId, choiceId) {
+        if (this.phase !== 'vote' || this.paused) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player || this.exactGuesserIds.has(player.id) || player.currentRound.voteLocked) {
+            return false;
+        }
+
+        const validChoice = this.roundChoices.find(
+            (c) => c.id === choiceId && !c.authorIds.includes(player.id)
+        );
+        if (!validChoice) {
+            return false;
+        }
+
+        player.currentRound.draftVoteChoiceId = validChoice.id;
+        this._notify();
+        return true;
+    }
+
+    lockVote(playerId, choiceId) {
+        if (this.phase !== 'vote' || this.paused) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player || this.exactGuesserIds.has(player.id)) {
+            return false;
+        }
+
+        const targetId = choiceId || player.currentRound.draftVoteChoiceId;
+        const validChoice = this.roundChoices.find(
+            (c) => c.id === targetId && !c.authorIds.includes(player.id)
+        );
+        if (!validChoice) {
+            return false;
+        }
+
+        player.currentRound.voteChoiceId = validChoice.id;
+        player.currentRound.draftVoteChoiceId = validChoice.id;
+        player.currentRound.voteLocked = true;
+
+        if (!this._checkAllGuessedEndPart()) {
+            this._notify();
+        }
+        return true;
+    }
+
     destroy() {
         this._stopTimer();
     }
@@ -530,11 +699,27 @@ export class GameEngine {
     }
 
     _isGuessingPhase() {
-        return this.phase === 'part1' || this.phase === 'part2' || this.phase === 'part3';
+        return (
+            this.phase === 'part1'
+            || this.phase === 'part2'
+            || this.phase === 'part3'
+            || this.phase === 'write'
+            || this.phase === 'vote'
+        );
     }
 
     _isTimedPhase() {
         return this._isGuessingPhase() || this.phase === 'countdown';
+    }
+
+    _isPlayerEligibleForCurrentPhase(player) {
+        if (this.phase === 'vote') {
+            if (this.exactGuesserIds.has(player.id)) {
+                return false;
+            }
+            return this.roundChoices.some((c) => !c.authorIds.includes(player.id));
+        }
+        return true;
     }
 
     _checkAllGuessedEndPart() {
@@ -547,7 +732,15 @@ export class GameEngine {
             return false;
         }
 
-        const allGuessed = connected.every((p) => this._hasGuessedCurrentPart(p));
+        const eligible = this.phase === 'vote'
+            ? connected.filter((p) => this._isPlayerEligibleForCurrentPhase(p))
+            : connected;
+
+        if (eligible.length === 0) {
+            return false;
+        }
+
+        const allGuessed = eligible.every((p) => this._hasGuessedCurrentPart(p));
         if (allGuessed) {
             this._advanceFromTimedPhase();
             return true;
@@ -558,6 +751,8 @@ export class GameEngine {
     _clearAllDrafts() {
         for (const player of this.players) {
             player.currentRound.draft = null;
+            player.currentRound.draftTitle = '';
+            player.currentRound.draftVoteChoiceId = null;
         }
     }
 
@@ -646,8 +841,64 @@ export class GameEngine {
         }
 
         if (this.phase === 'countdown') {
-            const target = this.nextPhase || 'part1';
+            const target = this.nextPhase || (this.gameMode === 'scammers_titles' ? 'write' : 'part1');
             this._enterPhase(target, null);
+            return;
+        }
+
+        if (this.phase === 'write') {
+            for (const player of this.players) {
+                const cr = player.currentRound;
+                if (!cr.titleSubmitted && cr.draftTitle) {
+                    cr.titleText = cr.draftTitle;
+                    cr.titleSubmitted = true;
+                }
+                cr.draftTitle = '';
+            }
+
+            const listing = this.getCurrentListing();
+            const realHeadline = listing ? listing.headline : '';
+            const { choices, exactGuesserIds, fakeCount } = buildVotingChoices(this.players, realHeadline);
+            this.roundChoices = choices;
+            this.exactGuesserIds = exactGuesserIds;
+
+            for (const player of this.players) {
+                player.currentRound.isExactPart1 = exactGuesserIds.has(player.id);
+            }
+
+            // Part 2 is playable only if at least one fake title exists AND at least one
+            // connected non-exempt player has >= 2 selectable titles (so they aren't forced to only see the real title)
+            const hasPlayableVoter = fakeCount > 0 && this.players.some((p) => {
+                if (!p.connected || exactGuesserIds.has(p.id)) {
+                    return false;
+                }
+                const visibleOptions = choices.filter((c) => !c.authorIds.includes(p.id));
+                return visibleOptions.length >= 2;
+            });
+
+            if (hasPlayableVoter) {
+                this._enterPhase('countdown', 'vote', PHASE_DURATIONS_SEC.betweenHintsCountdown);
+            }
+            else {
+                this._finishScammersRound();
+            }
+            return;
+        }
+
+        if (this.phase === 'vote') {
+            for (const player of this.players) {
+                const cr = player.currentRound;
+                if (!this.exactGuesserIds.has(player.id) && !cr.voteLocked && cr.draftVoteChoiceId) {
+                    const validChoice = this.roundChoices.find(
+                        (c) => c.id === cr.draftVoteChoiceId && !c.authorIds.includes(player.id)
+                    );
+                    if (validChoice) {
+                        cr.voteChoiceId = validChoice.id;
+                        cr.voteLocked = true;
+                    }
+                }
+            }
+            this._finishScammersRound();
             return;
         }
 
@@ -735,6 +986,7 @@ export class GameEngine {
         roundRows.sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
 
         this.lastRoundSummary = {
+            gameMode: 'price',
             roundNumber: this.currentRound,
             totalRounds: this.matchRounds,
             scoringMode: this.scoringMode,
@@ -747,7 +999,121 @@ export class GameEngine {
         this._notify();
     }
 
+    _finishScammersRound() {
+        this._stopTimer();
+        this.phase = 'round_results';
+        this.nextPhase = null;
+        this.paused = false;
+        this.timeRemainingMs = 0;
+
+        const listing = this.getCurrentListing();
+        const playerById = new Map(this.players.map((p) => [p.id, p]));
+        const scoreByPlayerId = calculateScammersRoundScores(this.players, this.roundChoices, this.exactGuesserIds);
+
+        const roundRows = [];
+
+        for (const player of this.players) {
+            const score = scoreByPlayerId.get(player.id);
+            player.totalPoints += score.totalPoints;
+
+            const result = {
+                gameMode: 'scammers_titles',
+                roundNumber: this.currentRound,
+                headline: listing ? listing.headline : '',
+                category: listing ? listing.category : '',
+                image: listing ? listing.image : null,
+                submittedTitle: score.submittedTitle,
+                isExactGuess: score.isExactGuess,
+                exactPoints: score.exactPoints,
+                voteChoiceId: score.voteChoiceId,
+                votedTitle: score.votedTitle,
+                votedIsReal: score.votedIsReal,
+                votedAuthorNames: [...score.votedAuthorNames],
+                votePoints: score.votePoints,
+                fooledVoterNames: [...score.fooledVoterNames],
+                fooledCount: score.fooledCount,
+                bluffPoints: score.bluffPoints,
+                pointsEarned: score.totalPoints,
+                totalPointsAfter: player.totalPoints
+            };
+
+            player.lastRoundResult = result;
+            player.history.push(result);
+
+            roundRows.push({
+                id: player.id,
+                name: player.name,
+                characterId: player.characterId,
+                connected: player.connected,
+                ...result,
+                totalPoints: player.totalPoints
+            });
+        }
+
+        roundRows.sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+
+        const votersByChoiceId = new Map();
+        for (const choice of this.roundChoices) {
+            votersByChoiceId.set(choice.id, []);
+        }
+        for (const player of this.players) {
+            const score = scoreByPlayerId.get(player.id);
+            if (!score.isExactGuess && score.voteChoiceId && votersByChoiceId.has(score.voteChoiceId)) {
+                votersByChoiceId.get(score.voteChoiceId).push({
+                    id: player.id,
+                    name: player.name,
+                    characterId: player.characterId
+                });
+            }
+        }
+
+        const revealedChoices = this.roundChoices.map((choice) => {
+            const authors = choice.authorIds
+                .map((aid) => playerById.get(aid))
+                .filter(Boolean)
+                .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }));
+            const voters = votersByChoiceId.get(choice.id) || [];
+            return {
+                id: choice.id,
+                text: choice.text,
+                isReal: Boolean(choice.isReal),
+                authors,
+                voters,
+                bluffPointsEach: choice.isReal ? 0 : voters.length * SCAMMERS_POINTS.fooledPlayer
+            };
+        });
+
+        revealedChoices.sort((a, b) => {
+            if (a.isReal !== b.isReal) return a.isReal ? -1 : 1;
+            return b.voters.length - a.voters.length;
+        });
+
+        const exactGuessers = this.players
+            .filter((p) => this.exactGuesserIds.has(p.id))
+            .map((p) => ({
+                id: p.id,
+                name: p.name,
+                characterId: p.characterId,
+                guessText: scoreByPlayerId.get(p.id)?.submittedTitle || ''
+            }));
+
+        this.lastRoundSummary = {
+            gameMode: 'scammers_titles',
+            roundNumber: this.currentRound,
+            totalRounds: this.matchRounds,
+            listing: listing ? { ...listing } : null,
+            revealedChoices,
+            exactGuessers,
+            results: roundRows
+        };
+
+        this._notify();
+    }
+
     _computeGameHighlights() {
+        if (this.gameMode === 'scammers_titles') {
+            return this._computeScammersHighlights();
+        }
         let bestAnswer = null;
         let worstAnswer = null;
         const useLogMetric = this.scoringMode === 'gaussian' || this.scoringMode === 'ratio';
@@ -806,6 +1172,73 @@ export class GameEngine {
         }
 
         return { bestAnswer, worstAnswer };
+    }
+
+    _computeScammersHighlights() {
+        let bestBluff = null;
+        let sharpestGuesser = null;
+
+        for (const player of this.players) {
+            let exactCount = 0;
+            let voteCorrectCount = 0;
+            let totalBluffPts = 0;
+            let totalFooled = 0;
+
+            for (const entry of player.history) {
+                if (entry.isExactGuess) {
+                    exactCount += 1;
+                }
+                if (entry.votedIsReal) {
+                    voteCorrectCount += 1;
+                }
+                totalBluffPts += entry.bluffPoints || 0;
+                totalFooled += entry.fooledCount || 0;
+
+                if (entry.fooledCount > 0 && entry.submittedTitle) {
+                    const candidate = {
+                        playerName: player.name,
+                        characterId: player.characterId,
+                        roundNumber: entry.roundNumber,
+                        headline: entry.headline,
+                        image: entry.image || null,
+                        fakeTitle: entry.submittedTitle,
+                        fooledCount: entry.fooledCount,
+                        bluffPoints: entry.bluffPoints
+                    };
+                    if (
+                        !bestBluff
+                        || candidate.fooledCount > bestBluff.fooledCount
+                        || (candidate.fooledCount === bestBluff.fooledCount && candidate.bluffPoints > bestBluff.bluffPoints)
+                    ) {
+                        bestBluff = candidate;
+                    }
+                }
+            }
+
+            const correctTotal = exactCount + voteCorrectCount;
+            if (correctTotal > 0) {
+                const candidate = {
+                    playerName: player.name,
+                    characterId: player.characterId,
+                    exactCount,
+                    voteCorrectCount,
+                    correctTotal,
+                    totalBluffPts,
+                    totalFooled,
+                    totalPoints: player.totalPoints
+                };
+                if (
+                    !sharpestGuesser
+                    || candidate.correctTotal > sharpestGuesser.correctTotal
+                    || (candidate.correctTotal === sharpestGuesser.correctTotal && candidate.exactCount > sharpestGuesser.exactCount)
+                    || (candidate.correctTotal === sharpestGuesser.correctTotal && candidate.exactCount === sharpestGuesser.exactCount && candidate.totalPoints > sharpestGuesser.totalPoints)
+                ) {
+                    sharpestGuesser = candidate;
+                }
+            }
+        }
+
+        return { gameMode: 'scammers_titles', bestBluff, sharpestGuesser };
     }
 
     _computePointProgress() {
@@ -882,6 +1315,30 @@ export class GameEngine {
             return null;
         }
 
+        if (this.gameMode === 'scammers_titles') {
+            // Do not leak image/category before write phase starts during round-start countdown
+            if (this.phase === 'countdown' && this.nextPhase === 'write') {
+                return null;
+            }
+
+            const visible = {
+                id: listing.id,
+                category: listing.category,
+                location: listing.location,
+                headline: null,
+                image: listing.image,
+                description: null,
+                price: null
+            };
+
+            if (this.phase === 'round_results') {
+                visible.headline = listing.headline;
+                visible.price = listing.price;
+            }
+
+            return visible;
+        }
+
         // Do not leak headline before part1 starts during the 2-1 round start countdown
         if (this.phase === 'countdown' && this.nextPhase === 'part1') {
             return null;
@@ -927,6 +1384,12 @@ export class GameEngine {
         if (this.phase === 'part3') {
             return Boolean(player.currentRound.part3Submitted);
         }
+        if (this.phase === 'write') {
+            return Boolean(player.currentRound.titleSubmitted);
+        }
+        if (this.phase === 'vote') {
+            return Boolean(player.currentRound.voteLocked);
+        }
         return false;
     }
 
@@ -941,6 +1404,8 @@ export class GameEngine {
                 totalPoints: p.totalPoints,
                 connected: p.connected,
                 hasGuessed: this._hasGuessedCurrentPart(p),
+                isExactPart1: this.exactGuesserIds.has(p.id),
+                isEligible: this._isPlayerEligibleForCurrentPhase(p),
                 lastRoundPoints: p.lastRoundResult ? p.lastRoundResult.pointsEarned : 0
             }));
     }
@@ -948,13 +1413,17 @@ export class GameEngine {
     getHostView(meta = {}) {
         const rankedPlayers = this._getRankedPlayers();
         const connectedPlayers = rankedPlayers.filter((p) => p.connected);
-        const guessedCount = connectedPlayers.filter((p) => p.hasGuessed).length;
+        const eligiblePlayers = this.phase === 'vote'
+            ? connectedPlayers.filter((p) => p.isEligible)
+            : connectedPlayers;
+        const guessedCount = eligiblePlayers.filter((p) => p.hasGuessed).length;
         const effectiveTotal = this.phase === 'waiting' ? this.totalRounds : this.matchRounds;
 
         return {
             role: 'host',
             code: meta.code || null,
             mode: meta.mode || null,
+            gameMode: this.gameMode,
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
@@ -971,9 +1440,13 @@ export class GameEngine {
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
             listing: this._getVisibleListing(),
+            voteChoices: this.phase === 'vote'
+                ? this.roundChoices.map((c) => ({ id: c.id, text: c.text }))
+                : null,
             players: rankedPlayers,
             playerCount: rankedPlayers.length,
             connectedCount: connectedPlayers.length,
+            eligibleCount: eligiblePlayers.length,
             guessedCount,
             roundSummary: this.phase === 'round_results' ? this.lastRoundSummary : null,
             highlights: this.phase === 'game_over' ? this._computeGameHighlights() : null,
@@ -985,11 +1458,18 @@ export class GameEngine {
         const player = this.players.find((p) => p.id === playerId) || null;
         const isWaiting = this.phase === 'waiting';
         const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
+        const isExactPart1 = player ? this.exactGuesserIds.has(player.id) : false;
+        const voteChoices = (this.phase === 'vote' && player && !isExactPart1)
+            ? this.roundChoices
+                .filter((c) => !c.authorIds.includes(player.id))
+                .map((c) => ({ id: c.id, text: c.text }))
+            : null;
 
         return {
             role: 'player',
             code: meta.code || null,
             mode: meta.mode || null,
+            gameMode: this.gameMode,
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
@@ -1002,6 +1482,7 @@ export class GameEngine {
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
             listing: this._getVisibleListing(),
+            voteChoices,
             lobbyPlayers: isWaiting
                 ? this.players.map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }))
                 : null,
@@ -1014,6 +1495,7 @@ export class GameEngine {
                     totalPoints: player.totalPoints,
                     currentRound: { ...player.currentRound },
                     hasGuessed: this._hasGuessedCurrentPart(player),
+                    isExactPart1,
                     lastRoundResult: player.lastRoundResult ? { ...player.lastRoundResult } : null,
                     history: player.history.map((h) => ({ ...h }))
                 }
