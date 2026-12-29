@@ -205,6 +205,33 @@ export class RoomManager
         return this.engine.setTotalRounds(count);
     }
 
+    setScoringMode (mode)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setScoringMode(mode);
+    }
+
+    setClosestBonus (enabled)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setClosestBonus(enabled);
+    }
+
+    toggleClosestBonus ()
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.toggleClosestBonus();
+    }
+
     toggleCategory (category)
     {
         if (this.role !== 'host' || !this.engine)

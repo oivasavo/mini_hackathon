@@ -1,7 +1,7 @@
 import './game.css';
 import './quiplash.css';
 import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
-import { PART_MAX_POINTS } from '../game/scoring';
+import { PART_MAX_POINTS, formatAccuracyLabel } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
 
 const PLAYER_PHASE_TITLES = {
@@ -146,9 +146,10 @@ export class PlayerGameView
         root.innerHTML = `
             <header class="tori-header">
                 <div class="tori-header-inner">
-                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli - Back to front page">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="toriPeli Beta - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
+                        <span class="tori-brand-beta">Beta</span>
                     </button>
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill tori-nav-pill--char">
@@ -188,7 +189,7 @@ export class PlayerGameView
                                     <div class="tori-player-phase-title">
                                         <span data-el="roundText">1/5</span> • <span data-el="phaseTitle">Text</span>
                                     </div>
-                                    <div class="tori-player-max-pts" data-el="maxPointsText">Max 100 pts</div>
+                                    <div class="tori-player-max-pts" data-el="maxPointsText">Max ${PART_MAX_POINTS.part1} pts</div>
                                 </div>
                                 <div class="tori-timer-value tori-timer-value--sm" data-el="timerValue">20s</div>
                             </div>
@@ -245,7 +246,9 @@ export class PlayerGameView
                             <div class="tori-personal-actual">
                                 Price: <strong data-el="resActualPrice">0 €</strong>
                             </div>
+                            <div class="tori-personal-accuracy is-hidden" data-el="resAccuracyLabel"></div>
                             <div class="tori-personal-points-earned" data-el="resPointsEarned">+0 pts</div>
+                            <div class="tori-personal-bonus-pill is-hidden" data-el="resClosestBonus"></div>
                         </div>
 
                         <div class="tori-own-guesses-card">
@@ -336,7 +339,9 @@ export class PlayerGameView
             resultsView: q('[data-el="resultsView"]'),
             resRoundLabel: q('[data-el="resRoundLabel"]'),
             resActualPrice: q('[data-el="resActualPrice"]'),
+            resAccuracyLabel: q('[data-el="resAccuracyLabel"]'),
             resPointsEarned: q('[data-el="resPointsEarned"]'),
+            resClosestBonus: q('[data-el="resClosestBonus"]'),
             ownGuessesGrid: q('[data-el="ownGuessesGrid"]'),
             resTotalPoints: q('[data-el="resTotalPoints"]'),
 
@@ -591,13 +596,36 @@ export class PlayerGameView
         if (!res)
         {
             this.els.resActualPrice.textContent = state.listing?.price != null ? `${state.listing.price} €` : '—';
+            this.els.resAccuracyLabel.classList.add('is-hidden');
             this.els.resPointsEarned.textContent = '+0 pts';
+            this.els.resClosestBonus.classList.add('is-hidden');
             this.els.ownGuessesGrid.innerHTML = '<div class="tori-own-guess-cell"><span>—</span></div>';
             return;
         }
 
         this.els.resActualPrice.textContent = `${res.actualPrice} €`;
+        const accuracyText = res.accuracyLabel || formatAccuracyLabel(res.finalGuess, res.actualPrice, res.scoringMode || state.scoringMode);
+        if (accuracyText)
+        {
+            this.els.resAccuracyLabel.textContent = `Final guess: ${accuracyText}`;
+            this.els.resAccuracyLabel.classList.remove('is-hidden');
+        }
+        else
+        {
+            this.els.resAccuracyLabel.classList.add('is-hidden');
+        }
+
         this.els.resPointsEarned.textContent = `+${res.pointsEarned} pts`;
+
+        if (res.closestBonusPoints > 0)
+        {
+            this.els.resClosestBonus.textContent = `🏆 Closest guess bonus +${res.closestBonusPoints} pts`;
+            this.els.resClosestBonus.classList.remove('is-hidden');
+        }
+        else
+        {
+            this.els.resClosestBonus.classList.add('is-hidden');
+        }
 
         const fmt = (v) => (v !== null && v !== undefined ? `${v} €` : '—');
         const fmtPts = (pts) => (Number.isFinite(pts) ? pts : 0);
@@ -636,16 +664,21 @@ export class PlayerGameView
         }
 
         const fmt = (v) => (v !== null && v !== undefined ? `${v} €` : '—');
-        this.els.myHistoryList.innerHTML = history.map((h) => `
-            <div class="tori-history-row">
-                <div>
-                    <div class="tori-history-title">${h.roundNumber}. ${escapeHtml(h.headline)}</div>
-                    <div class="tori-history-sub">
-                        ${fmt(h.part1)} → ${fmt(h.part2)} → ${fmt(h.part3)} • ${h.actualPrice} €
+        this.els.myHistoryList.innerHTML = history.map((h) =>
+        {
+            const acc = h.accuracyLabel ? ` • ${escapeHtml(h.accuracyLabel)}` : '';
+            const trophy = h.closestBonusPoints > 0 ? ' 🏆' : '';
+            return `
+                <div class="tori-history-row">
+                    <div>
+                        <div class="tori-history-title">${h.roundNumber}. ${escapeHtml(h.headline)}</div>
+                        <div class="tori-history-sub">
+                            ${fmt(h.part1)} → ${fmt(h.part2)} → ${fmt(h.part3)} • ${h.actualPrice} €${acc}
+                        </div>
                     </div>
+                    <span class="tori-history-pts">+${h.pointsEarned}${trophy}</span>
                 </div>
-                <span class="tori-history-pts">+${h.pointsEarned}</span>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     }
 }

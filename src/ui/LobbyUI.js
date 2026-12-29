@@ -1,6 +1,12 @@
 import './lobby.css';
 import './quiplash.css';
 import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
+import {
+    CLOSEST_BONUS_POINTS,
+    DEFAULT_SCORING_MODE,
+    SCORING_MODES,
+    getScoringModeMeta
+} from '../game/scoring';
 import { ALL_CATEGORIES, GLOBAL_PRICE_BOUNDS, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 import { soundFX } from '../audio/SoundFX';
@@ -165,9 +171,10 @@ export class LobbyUI
         root.innerHTML = `
             <header class="tori-header" data-el="lobbyHeader">
                 <div class="tori-header-inner">
-                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli - Back to front page">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="toriPeli Beta - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
+                        <span class="tori-brand-beta">Beta</span>
                     </button>
                     <div class="tori-header-nav">
                         <span class="tori-nav-pill" data-el="headerStatus">
@@ -187,9 +194,9 @@ export class LobbyUI
             </div>
 
             <main class="tori-main">
-                <section class="tori-card" aria-label="ToriPeli Lobby">
+                <section class="tori-card" aria-label="toriPeli Beta Lobby">
                     <div class="tori-card-banner">
-                        <h1>ToriPeli</h1>
+                        <h1>toriPeli Beta</h1>
                         <p>Guess the real Tori listing price across 3 clues</p>
                     </div>
 
@@ -342,6 +349,40 @@ export class LobbyUI
                                             ${n}
                                         </button>
                                     `).join('')}
+                                </div>
+                            </div>
+
+                            <!-- Host-only Scoring Mode & Closest Bonus -->
+                            <div class="tori-categories-box tori-scoring-box is-hidden" style="margin-top: 10px;" data-el="hostScoringBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="scoringCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">Scoring (<span data-el="scoringSummaryText">${getScoringModeMeta(DEFAULT_SCORING_MODE).label}</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="scoringChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="scoringPanel">
+                                    <div class="tori-scoring-grid" data-el="scoringButtons">
+                                        ${SCORING_MODES.map((m) => `
+                                            <button type="button" class="tori-round-pill tori-scoring-pill" data-scoring-mode="${m.id}">
+                                                ${m.label}
+                                            </button>
+                                        `).join('')}
+                                    </div>
+                                    <p class="tori-scoring-desc" data-el="scoringModeDesc">${getScoringModeMeta(DEFAULT_SCORING_MODE).description}</p>
+                                    <div class="tori-scoring-divider"></div>
+                                    <button
+                                        type="button"
+                                        class="tori-bonus-toggle"
+                                        role="switch"
+                                        aria-checked="false"
+                                        data-el="closestBonusBtn"
+                                    >
+                                        <span class="tori-bonus-toggle-text">
+                                            <span class="tori-bonus-toggle-title">Closest-guess bonus</span>
+                                            <span class="tori-bonus-toggle-sub">+${CLOSEST_BONUS_POINTS} pts to the closest final guess each round</span>
+                                        </span>
+                                        <span class="tori-switch" aria-hidden="true">
+                                            <span class="tori-switch-thumb"></span>
+                                        </span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -569,6 +610,14 @@ export class LobbyUI
 
             hostRoundsBox: q('[data-el="hostRoundsBox"]'),
             roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
+            hostScoringBox: q('[data-el="hostScoringBox"]'),
+            scoringCollapseBtn: q('[data-el="scoringCollapseBtn"]'),
+            scoringSummaryText: q('[data-el="scoringSummaryText"]'),
+            scoringChevron: q('[data-el="scoringChevron"]'),
+            scoringPanel: q('[data-el="scoringPanel"]'),
+            scoringButtons: Array.from(this.root.querySelectorAll('[data-scoring-mode]')),
+            scoringModeDesc: q('[data-el="scoringModeDesc"]'),
+            closestBonusBtn: q('[data-el="closestBonusBtn"]'),
             hostCategoriesBox: q('[data-el="hostCategoriesBox"]'),
             catCollapseBtn: q('[data-el="catCollapseBtn"]'),
             catCountText: q('[data-el="catCountText"]'),
@@ -699,6 +748,28 @@ export class LobbyUI
                 this.roomManager.setTotalRounds(count);
             });
         }
+
+        this.els.scoringCollapseBtn.addEventListener('click', () =>
+        {
+            const isOpen = !this.els.scoringPanel.classList.contains('is-hidden');
+            this.els.scoringPanel.classList.toggle('is-hidden', isOpen);
+            this.els.scoringCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.scoringChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        for (const btn of this.els.scoringButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const mode = btn.getAttribute('data-scoring-mode');
+                this.roomManager.setScoringMode(mode);
+            });
+        }
+
+        this.els.closestBonusBtn.addEventListener('click', () =>
+        {
+            this.roomManager.toggleClosestBonus();
+        });
 
         this.els.catCollapseBtn.addEventListener('click', () =>
         {
@@ -1265,10 +1336,16 @@ export class LobbyUI
 
         this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
         this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostScoringBox.classList.toggle('is-hidden', !isHost);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
         this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
-        this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds`;
+
+        const activeScoringMode = state.scoringMode || DEFAULT_SCORING_MODE;
+        const activeScoringMeta = getScoringModeMeta(activeScoringMode);
+        const bonusOn = Boolean(state.closestBonus);
+        const bonusSuffix = bonusOn ? ` • +${CLOSEST_BONUS_POINTS} Closest Bonus` : '';
+        this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
 
         if (isHost)
         {
@@ -1278,6 +1355,18 @@ export class LobbyUI
                 const n = Number(btn.getAttribute('data-round-count'));
                 btn.classList.toggle('is-active', n === selectedRounds);
             }
+
+            for (const btn of this.els.scoringButtons)
+            {
+                const mode = btn.getAttribute('data-scoring-mode');
+                btn.classList.toggle('is-active', mode === activeScoringMode);
+            }
+            this.els.scoringSummaryText.textContent = bonusOn
+                ? `${activeScoringMeta.label} • +${CLOSEST_BONUS_POINTS} bonus`
+                : activeScoringMeta.label;
+            this.els.scoringModeDesc.textContent = activeScoringMeta.description;
+            this.els.closestBonusBtn.classList.toggle('is-active', bonusOn);
+            this.els.closestBonusBtn.setAttribute('aria-checked', String(bonusOn));
 
             const selectedCats = new Set(state.selectedCategories || ALL_CATEGORIES);
             this.els.catCountText.textContent = `${selectedCats.size}/${ALL_CATEGORIES.length}`;
