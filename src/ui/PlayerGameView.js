@@ -4,6 +4,7 @@ import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
 import { PART_MAX_POINTS, formatAccuracyLabel } from '../game/scoring';
 import { SCAMMERS_MAX_TITLE_LENGTH, SCAMMERS_POINTS } from '../game/scammersTitles';
 import { soundFX } from '../audio/SoundFX';
+import { setListingImage } from './listingImage';
 
 const PLAYER_PHASE_TITLES = {
     part1: 'Title',
@@ -324,7 +325,7 @@ export class PlayerGameView
 
                         <div class="tori-waiting-banner">
                             <span class="tori-pulse-dot" aria-hidden="true"></span>
-                            <span>Waiting for next round</span>
+                            <span data-el="resWaitingText">Waiting for next round</span>
                         </div>
                     </div>
 
@@ -425,6 +426,7 @@ export class PlayerGameView
             ownGuessesGrid: q('[data-el="ownGuessesGrid"]'),
             scammersResultBreakdown: q('[data-el="scammersResultBreakdown"]'),
             resTotalPoints: q('[data-el="resTotalPoints"]'),
+            resWaitingText: q('[data-el="resWaitingText"]'),
 
             gameOverView: q('[data-el="gameOverView"]'),
             finalMyPoints: q('[data-el="finalMyPoints"]'),
@@ -624,12 +626,12 @@ export class PlayerGameView
 
             if (state.nextPhase === 'part1' || state.nextPhase === 'write')
             {
+                // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
                 this.els.countdownLabel.textContent = state.nextPhase === 'write' ? 'Write a Title' : 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
-                this.els.countdownNum.textContent = String(Math.max(1, state.timeRemainingSec || 1));
-                this.els.countdownNum.classList.remove('is-hidden');
+                this.els.countdownNum.classList.add('is-hidden');
             }
             else
             {
@@ -691,18 +693,7 @@ export class PlayerGameView
             this.els.clueHeadline.classList.add('is-hidden');
         }
 
-        if (listing.image)
-        {
-            if (this.els.clueImage.getAttribute('src') !== listing.image)
-            {
-                this.els.clueImage.src = listing.image;
-            }
-            this.els.clueImage.classList.remove('is-hidden');
-        }
-        else
-        {
-            this.els.clueImage.classList.add('is-hidden');
-        }
+        setListingImage(this.els.clueImage, null, listing.image);
 
         if (listing.description)
         {
@@ -849,6 +840,11 @@ export class PlayerGameView
         const isScammers = state.gameMode === 'scammers_titles' || res?.gameMode === 'scammers_titles';
         this.els.resRoundLabel.textContent = `${state.currentRound}/${state.totalRounds}`;
         this.els.resTotalPoints.textContent = `${me.totalPoints} pts`;
+
+        const autoSec = Math.max(0, state.timeRemainingSec ?? 0);
+        this.els.resWaitingText.textContent = state.paused
+            ? 'Waiting for next round (Paused)'
+            : `Waiting for next round (${autoSec}s)`;
 
         if (isScammers)
         {

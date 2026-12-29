@@ -41,14 +41,19 @@ class SoundFXManager
         try
         {
             this.ctx = new AudioCtx();
-            // Master compressor keeps loud arcade sounds punchy without clipping
-            this.master = this.ctx.createDynamicsCompressor();
-            this.master.threshold.setValueAtTime(-10, this.ctx.currentTime);
-            this.master.knee.setValueAtTime(12, this.ctx.currentTime);
-            this.master.ratio.setValueAtTime(8, this.ctx.currentTime);
-            this.master.attack.setValueAtTime(0.003, this.ctx.currentTime);
-            this.master.release.setValueAtTime(0.15, this.ctx.currentTime);
-            this.master.connect(this.ctx.destination);
+            // 3x master gain boost into a brickwall limiter for loud, crisp output without clipping
+            this.master = this.ctx.createGain();
+            this.master.gain.setValueAtTime(3.0, this.ctx.currentTime);
+
+            const limiter = this.ctx.createDynamicsCompressor();
+            limiter.threshold.setValueAtTime(-1, this.ctx.currentTime);
+            limiter.knee.setValueAtTime(2, this.ctx.currentTime);
+            limiter.ratio.setValueAtTime(12, this.ctx.currentTime);
+            limiter.attack.setValueAtTime(0.002, this.ctx.currentTime);
+            limiter.release.setValueAtTime(0.1, this.ctx.currentTime);
+
+            this.master.connect(limiter);
+            limiter.connect(this.ctx.destination);
         }
         catch (_)
         {
