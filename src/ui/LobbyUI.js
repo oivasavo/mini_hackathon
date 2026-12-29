@@ -7,6 +7,11 @@ import {
     SCORING_MODES,
     getScoringModeMeta
 } from '../game/scoring';
+import {
+    DEFAULT_GAME_MODE,
+    GAME_MODES,
+    getGameModeMeta
+} from '../game/scammersTitles';
 import { ALL_CATEGORIES, GLOBAL_PRICE_BOUNDS, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
 import { soundFX } from '../audio/SoundFX';
@@ -78,7 +83,6 @@ export class LobbyUI
 
         this.currentView = 'home'; // 'home' | 'join' | 'waiting'
         this.busy = false;
-        this.copyTimer = null;
         this.copyLinkTimer = null;
         this.invitedRoomCode = null;
         this._lastQrCode = null;
@@ -197,7 +201,7 @@ export class LobbyUI
                 <section class="tori-card" aria-label="toriPeli Beta Lobby">
                     <div class="tori-card-banner">
                         <h1>toriPeli Beta</h1>
-                        <p>Guess the real Tori listing price across 3 clues</p>
+                        <p data-el="bannerSubtitle">Guess real Tori prices or fool friends with fake titles</p>
                     </div>
 
                     <div class="tori-card-body">
@@ -322,9 +326,6 @@ export class LobbyUI
                                         </button>
                                         <div class="tori-ticket-side-actions">
                                             <div class="tori-ticket-btn-row">
-                                                <button type="button" class="tori-copy-btn" data-el="copyCodeBtn">
-                                                    Copy Code
-                                                </button>
                                                 <button type="button" class="tori-copy-btn is-hidden" data-el="copyLinkBtn">
                                                     Copy Link
                                                 </button>
@@ -338,8 +339,23 @@ export class LobbyUI
                                 </div>
                             </div>
 
+                            <!-- Host-only Game Mode Selector -->
+                            <div class="tori-rounds-box tori-mode-box is-hidden" style="margin-top: 14px;" data-el="hostModeBox">
+                                <div class="tori-rounds-head">
+                                    <span class="tori-rounds-label">Game Mode</span>
+                                </div>
+                                <div class="tori-mode-grid" data-el="gameModeButtons">
+                                    ${GAME_MODES.map((m) => `
+                                        <button type="button" class="tori-round-pill tori-mode-pill" data-game-mode="${m.id}">
+                                            ${m.label}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                                <p class="tori-scoring-desc" data-el="gameModeDesc">${getGameModeMeta(DEFAULT_GAME_MODE).description}</p>
+                            </div>
+
                             <!-- Host-only Round Selector (3, 5, 10) -->
-                            <div class="tori-rounds-box is-hidden" style="margin-top: 14px;" data-el="hostRoundsBox">
+                            <div class="tori-rounds-box is-hidden" style="margin-top: 10px;" data-el="hostRoundsBox">
                                 <div class="tori-rounds-head">
                                     <span class="tori-rounds-label">Rounds</span>
                                 </div>
@@ -574,6 +590,7 @@ export class LobbyUI
             streamLeft: q('[data-el="streamLeft"]'),
             streamRight: q('[data-el="streamRight"]'),
             card: q('.tori-card'),
+            bannerSubtitle: q('[data-el="bannerSubtitle"]'),
             alert: q('[data-el="alert"]'),
             headerStatusText: q('[data-el="headerStatusText"]'),
 
@@ -603,11 +620,13 @@ export class LobbyUI
             roomModeText: q('[data-el="roomModeText"]'),
             ticketQrBtn: q('[data-el="ticketQrBtn"]'),
             ticketQrSvg: q('[data-el="ticketQrSvg"]'),
-            copyCodeBtn: q('[data-el="copyCodeBtn"]'),
             copyLinkBtn: q('[data-el="copyLinkBtn"]'),
             roomAvailWrap: q('[data-el="roomAvailWrap"]'),
             roomAvailText: q('[data-el="roomAvailText"]'),
 
+            hostModeBox: q('[data-el="hostModeBox"]'),
+            gameModeButtons: Array.from(this.root.querySelectorAll('[data-game-mode]')),
+            gameModeDesc: q('[data-el="gameModeDesc"]'),
             hostRoundsBox: q('[data-el="hostRoundsBox"]'),
             roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
             hostScoringBox: q('[data-el="hostScoringBox"]'),
@@ -739,6 +758,15 @@ export class LobbyUI
             event.preventDefault();
             this._handleJoinSubmit();
         });
+
+        for (const btn of this.els.gameModeButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const mode = btn.getAttribute('data-game-mode');
+                this.roomManager.setGameMode(mode);
+            });
+        }
 
         for (const btn of this.els.roundsButtons)
         {
@@ -905,7 +933,6 @@ export class LobbyUI
             this.roomManager.resetPriceRange();
         });
 
-        this.els.copyCodeBtn.addEventListener('click', () => this._handleCopyCode());
         this.els.copyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.copyLinkBtn));
         this.els.ticketQrBtn.addEventListener('click', () => this._openQrModal());
         this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.qrModalCopyLinkBtn));
@@ -1161,34 +1188,6 @@ export class LobbyUI
         }
     }
 
-    async _handleCopyCode ()
-    {
-        const code = this.roomManager.code;
-        if (!code)
-        {
-            return;
-        }
-
-        try
-        {
-            if (navigator.clipboard && navigator.clipboard.writeText)
-            {
-                await navigator.clipboard.writeText(code);
-            }
-            this.els.copyCodeBtn.textContent = 'Copied!';
-        }
-        catch (_)
-        {
-            this.els.copyCodeBtn.textContent = `Code: ${code}`;
-        }
-
-        clearTimeout(this.copyTimer);
-        this.copyTimer = setTimeout(() =>
-        {
-            this.els.copyCodeBtn.textContent = 'Copy Code';
-        }, 1600);
-    }
-
     async _handleCopyLink (buttonEl)
     {
         const code = this.roomManager.code;
@@ -1334,23 +1333,47 @@ export class LobbyUI
             this.els.qrModal.classList.add('is-hidden');
         }
 
+        const activeGameMode = state.gameMode || DEFAULT_GAME_MODE;
+        const activeGameModeMeta = getGameModeMeta(activeGameMode);
+        const isScammersMode = activeGameMode === 'scammers_titles';
+
+        this.els.bannerSubtitle.textContent = activeGameModeMeta.description;
         this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
+        this.els.hostModeBox.classList.toggle('is-hidden', !isHost);
         this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostScoringBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostScoringBox.classList.toggle('is-hidden', !isHost || isScammersMode);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost || isScammersMode);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
 
         const activeScoringMode = state.scoringMode || DEFAULT_SCORING_MODE;
         const activeScoringMeta = getScoringModeMeta(activeScoringMode);
         const bonusOn = Boolean(state.closestBonus);
         const bonusSuffix = bonusOn ? ` • +${CLOSEST_BONUS_POINTS} Closest Bonus` : '';
-        this.els.guestRoundsValue.textContent = `${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
+        this.els.guestRoundsValue.textContent = isScammersMode
+            ? `${activeGameModeMeta.label} • ${state.totalRounds} rounds`
+            : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
 
         if (isHost)
         {
+            for (const btn of this.els.gameModeButtons)
+            {
+                const mode = btn.getAttribute('data-game-mode');
+                btn.classList.toggle('is-active', mode === activeGameMode);
+            }
+            this.els.gameModeDesc.textContent = activeGameModeMeta.description;
+
             const selectedRounds = state.selectedRoundCount || state.totalRounds;
-            for (const btn of this.els.roundsButtons)
+            for (const btn of this.els.gameModeButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const mode = btn.getAttribute('data-game-mode');
+                this.roomManager.setGameMode(mode);
+            });
+        }
+
+        for (const btn of this.els.roundsButtons)
             {
                 const n = Number(btn.getAttribute('data-round-count'));
                 btn.classList.toggle('is-active', n === selectedRounds);
@@ -1538,6 +1561,7 @@ export class LobbyUI
         if (viewName === 'home')
         {
             this.els.card.classList.remove('tori-card--host-waiting');
+            this.els.bannerSubtitle.textContent = 'Guess real Tori prices or fool friends with fake titles';
             this._playerPositions.clear();
             this._seenLobbyPlayerIds.clear();
             this.els.headerStatusText.textContent = 'Lobby';
@@ -1545,6 +1569,7 @@ export class LobbyUI
         else if (viewName === 'join')
         {
             this.els.card.classList.remove('tori-card--host-waiting');
+            this.els.bannerSubtitle.textContent = 'Guess real Tori prices or fool friends with fake titles';
             const currentName = this.els.nameInput.value.trim();
             this.els.headerStatusText.textContent = currentName || 'Join Room';
         }

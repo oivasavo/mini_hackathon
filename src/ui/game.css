@@ -170,6 +170,19 @@
     box-shadow: 0 4px 12px rgba(230, 50, 59, 0.28);
 }
 
+/* Host Mode Selector */
+.tori-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.tori-mode-pill {
+    padding: 8px 10px;
+    font-size: 14px;
+    line-height: 1.2;
+}
+
 /* Host Scoring Mode & Closest-Guess Bonus Controls */
 .tori-scoring-grid {
     display: grid;
@@ -2218,6 +2231,455 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
+}
+
+.tori-steps-row--two {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+/* Scammers' Titles: Host Voting Choices */
+.tori-host-choices {
+    margin-top: 14px;
+    border-top: 1px solid #f0dfe1;
+    padding-top: 14px;
+}
+
+.tori-host-choices-head {
+    font-size: 13px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tori-muted);
+    margin-bottom: 10px;
+}
+
+.tori-host-choices-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.tori-host-choice-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #fffafa;
+    border: 2px solid #f0dfe1;
+    box-shadow: 0 3px 10px rgba(156, 21, 29, 0.06);
+}
+
+.tori-host-choice-num {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--tori-red);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.tori-host-choice-text {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--tori-ink);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.tori-guess-pill--exact {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #f59e0b;
+}
+
+/* Scammers' Titles: Host Round Results Reveal */
+.tori-scammers-reveal-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.tori-scammers-exact-banner {
+    background: linear-gradient(135deg, #fffbeb, #fef3c7);
+    border: 2px solid #f59e0b;
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+
+.tori-scammers-exact-head {
+    font-size: 14px;
+    font-weight: 900;
+    color: #92400e;
+    margin-bottom: 8px;
+}
+
+.tori-scammers-exact-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.tori-scammers-reveal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+
+.tori-reveal-card {
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 2px solid #f0dfe1;
+    background: #fffafa;
+}
+
+.tori-reveal-card--real {
+    background: #ecfdf5;
+    border-color: #22c55e;
+    box-shadow: 0 6px 18px rgba(22, 163, 74, 0.14);
+}
+
+.tori-reveal-card--fake {
+    background: #ffffff;
+    border-color: #e5cfd1;
+}
+
+.tori-reveal-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tori-reveal-badge {
+    font-size: 11px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.tori-reveal-badge--real {
+    background: #16a34a;
+    color: #ffffff;
+}
+
+.tori-reveal-badge--fake {
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+    border: 1px solid var(--tori-red-tint);
+}
+
+.tori-reveal-pts-tag {
+    font-size: 12px;
+    font-weight: 900;
+    color: #15803d;
+    white-space: nowrap;
+}
+
+.tori-reveal-pts-tag--bluff {
+    color: #b45309;
+    background: #fef3c7;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.tori-reveal-pts-tag--zero {
+    color: var(--tori-muted);
+}
+
+.tori-reveal-card-title {
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--tori-ink);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.tori-reveal-card-voters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-top: auto;
+}
+
+.tori-scammers-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 6px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
+    background: #ffffff;
+    border: 1.5px solid #e5e7eb;
+    color: var(--tori-ink);
+}
+
+.tori-scammers-chip .qp-char {
+    margin-top: -6px;
+}
+
+.tori-scammers-chip--real {
+    border-color: #86efac;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.tori-scammers-chip--fooled {
+    border-color: #fecaca;
+    background: #fff1f2;
+    color: #9f1239;
+}
+
+.tori-scammers-chip--exact {
+    border-color: #fcd34d;
+    background: #ffffff;
+    color: #92400e;
+}
+
+.tori-scammers-chip-quote {
+    font-weight: 600;
+    color: var(--tori-muted);
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tori-scammers-empty-voters {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tori-muted);
+    font-style: italic;
+}
+
+/* Scammers' Titles Game Over Highlights */
+.tori-highlight-panel--detective {
+    background: #eff6ff;
+    border: 3px solid #60a5fa;
+}
+
+.tori-highlight-panel--detective .tori-highlight-tag {
+    color: #1d4ed8;
+}
+
+.tori-highlight-quote {
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--tori-ink);
+    line-height: 1.25;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1.5px solid rgba(0, 0, 0, 0.08);
+    overflow-wrap: anywhere;
+}
+
+/* Scammers' Titles: Player View Controls */
+.tori-player-clue-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tori-title-input-wrap {
+    width: 100%;
+}
+
+.tori-input--title {
+    padding: 0 16px;
+    height: 54px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.tori-vote-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.tori-exact-sitout {
+    background: linear-gradient(135deg, #fffbeb, #fef3c7);
+    border: 2px solid #f59e0b;
+    border-radius: 14px;
+    padding: 20px 16px;
+    text-align: center;
+}
+
+.tori-exact-sitout-icon {
+    font-size: 40px;
+    line-height: 1;
+}
+
+.tori-exact-sitout h3 {
+    margin: 8px 0 4px;
+    font-size: 20px;
+    font-weight: 900;
+    color: #92400e;
+}
+
+.tori-exact-sitout-pts {
+    font-size: 28px;
+    font-weight: 900;
+    color: #15803d;
+    margin-bottom: 6px;
+}
+
+.tori-exact-sitout p {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #78350f;
+}
+
+.tori-vote-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.tori-vote-prompt {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--tori-muted);
+    text-align: center;
+}
+
+.tori-vote-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tori-vote-option {
+    appearance: none;
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    min-height: 54px;
+    border-radius: 12px;
+    border: 2px solid #e4cfd1;
+    background: #ffffff;
+    color: var(--tori-ink);
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.3;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+}
+
+.tori-vote-option:hover:not(:disabled) {
+    border-color: var(--tori-red);
+    background: #fffafa;
+}
+
+.tori-vote-option:active:not(:disabled) {
+    transform: scale(0.99);
+}
+
+.tori-vote-option.is-selected {
+    border-color: var(--tori-red);
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+    box-shadow: 0 4px 14px rgba(230, 50, 59, 0.2);
+}
+
+.tori-vote-option.is-locked {
+    border-color: #16a34a;
+    background: #ecfdf5;
+    color: #166534;
+    box-shadow: 0 4px 14px rgba(22, 163, 74, 0.2);
+}
+
+.tori-vote-option:disabled:not(.is-locked) {
+    opacity: 0.62;
+    cursor: default;
+}
+
+.tori-vote-option-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.tori-vote-option-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid #d4d8df;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 900;
+    flex-shrink: 0;
+    color: #ffffff;
+}
+
+.tori-vote-option.is-selected .tori-vote-option-mark {
+    background: var(--tori-red);
+    border-color: var(--tori-red);
+}
+
+.tori-vote-option.is-locked .tori-vote-option-mark {
+    background: #16a34a;
+    border-color: #16a34a;
+}
+
+.tori-scammers-personal-breakdown {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tori-scammers-res-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #f0dfe1;
+}
+
+.tori-scammers-res-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--tori-muted);
+    margin-bottom: 3px;
+}
+
+.tori-scammers-res-detail {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--tori-ink);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 920px) {
