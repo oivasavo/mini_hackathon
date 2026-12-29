@@ -1,6 +1,11 @@
 import { ALL_CATEGORIES, LISTING_TEMPLATES, getAvailablePriceBounds, pickRoundListings } from '../data/toriListings.js';
 import { pickCharacterForPlayer } from '../data/characters.js';
-import { calculateRoundScore } from './scoring.js';
+import {
+    DEFAULT_SCORING_MODE,
+    calculateAllPlayerRoundScores,
+    formatAccuracyLabel,
+    isValidScoringMode
+} from './scoring.js';
 
 export const ALLOWED_ROUND_COUNTS = [3, 5, 10];
 
@@ -45,6 +50,8 @@ export class GameEngine {
         this.selectedCategories = [...ALL_CATEGORIES];
         this.priceMin = null; // null = lowest available price
         this.priceMax = null; // null = highest available price
+        this.scoringMode = DEFAULT_SCORING_MODE;
+        this.closestBonus = false;
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
@@ -66,6 +73,31 @@ export class GameEngine {
         this.totalRounds = numeric;
         this._notify();
         return true;
+    }
+
+    setScoringMode(mode) {
+        if (this.phase !== 'waiting' || !isValidScoringMode(mode)) {
+            return false;
+        }
+        if (this.scoringMode === mode) {
+            return true;
+        }
+        this.scoringMode = mode;
+        this._notify();
+        return true;
+    }
+
+    setClosestBonus(enabled) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        this.closestBonus = Boolean(enabled);
+        this._notify();
+        return true;
+    }
+
+    toggleClosestBonus() {
+        return this.setClosestBonus(!this.closestBonus);
     }
 
     toggleCategory(category) {
@@ -662,11 +694,16 @@ export class GameEngine {
         const listing = this.getCurrentListing();
         const actualPrice = listing ? listing.price : 0;
 
+        const scoreByPlayerId = calculateAllPlayerRoundScores(this.players, actualPrice, {
+            scoringMode: this.scoringMode,
+            closestBonus: this.closestBonus
+        });
+
         const roundRows = [];
 
         for (const player of this.players) {
             const cr = player.currentRound;
-            const score = calculateRoundScore(cr, actualPrice);
+            const score = scoreByPlayerId.get(player.id);
 
             player.totalPoints += score.totalPoints;
 
@@ -675,6 +712,7 @@ export class GameEngine {
                 headline: listing ? listing.headline : '',
                 image: listing ? listing.image : null,
                 actualPrice,
+                scoringMode: this.scoringMode,
                 part1: cr.part1,
                 part2: cr.part2,
                 part3: cr.part3,
@@ -682,9 +720,13 @@ export class GameEngine {
                 keptPart3: cr.keptPart3,
                 finalGuess: score.finalGuess,
                 percentOff: score.percentOff,
+                logError: score.logError,
+                accuracyLabel: score.accuracyLabel,
                 part1Points: score.part1Points,
                 part2Points: score.part2Points,
                 part3Points: score.part3Points,
+                closestBonusPoints: score.closestBonusPoints,
+                isClosestWinner: score.isClosestWinner,
                 pointsEarned: score.totalPoints,
                 totalPointsAfter: player.totalPoints
             };
@@ -707,6 +749,8 @@ export class GameEngine {
         this.lastRoundSummary = {
             roundNumber: this.currentRound,
             totalRounds: this.matchRounds,
+            scoringMode: this.scoringMode,
+            closestBonus: this.closestBonus,
             listing: listing ? { ...listing } : null,
             actualPrice,
             results: roundRows
@@ -718,6 +762,18 @@ export class GameEngine {
     _computeGameHighlights() {
         let bestAnswer = null;
         let worstAnswer = null;
+        const useLogMetric = this.scoringMode === 'gaussian' || this.scoringMode === 'ratio';
+        const useEuroDiffMetric = this.scoringMode === 'closest';
+
+        const metricOf = (entry) => {
+            if (useLogMetric) {
+                return entry.logError ?? Infinity;
+            }
+            if (useEuroDiffMetric) {
+                return Math.abs(entry.finalGuess - entry.actualPrice);
+            }
+            return entry.percentOff;
+        };
 
         for (const player of this.players) {
             for (const entry of player.history) {
@@ -726,6 +782,7 @@ export class GameEngine {
                 }
 
                 const diff = Math.abs(entry.finalGuess - entry.actualPrice);
+                const metric = metricOf(entry);
                 const candidate = {
                     playerName: player.name,
                     characterId: player.characterId,
@@ -735,23 +792,25 @@ export class GameEngine {
                     guess: entry.finalGuess,
                     actualPrice: entry.actualPrice,
                     percentOff: entry.percentOff,
+                    accuracyLabel: entry.accuracyLabel || formatAccuracyLabel(entry.finalGuess, entry.actualPrice, this.scoringMode),
                     pointsEarned: entry.pointsEarned,
-                    diff
+                    diff,
+                    metric
                 };
 
                 if (
                     !bestAnswer ||
-                    candidate.percentOff < bestAnswer.percentOff ||
-                    (candidate.percentOff === bestAnswer.percentOff && candidate.diff < bestAnswer.diff) ||
-                    (candidate.percentOff === bestAnswer.percentOff && candidate.diff === bestAnswer.diff && candidate.pointsEarned > bestAnswer.pointsEarned)
+                    candidate.metric < bestAnswer.metric ||
+                    (candidate.metric === bestAnswer.metric && candidate.diff < bestAnswer.diff) ||
+                    (candidate.metric === bestAnswer.metric && candidate.diff === bestAnswer.diff && candidate.pointsEarned > bestAnswer.pointsEarned)
                 ) {
                     bestAnswer = candidate;
                 }
 
                 if (
                     !worstAnswer ||
-                    candidate.percentOff > worstAnswer.percentOff ||
-                    (candidate.percentOff === worstAnswer.percentOff && candidate.diff > worstAnswer.diff)
+                    candidate.metric > worstAnswer.metric ||
+                    (candidate.metric === worstAnswer.metric && candidate.diff > worstAnswer.diff)
                 ) {
                     worstAnswer = candidate;
                 }
@@ -759,6 +818,60 @@ export class GameEngine {
         }
 
         return { bestAnswer, worstAnswer };
+    }
+
+    _computePointProgress() {
+        const rounds = this.listings.map((item, idx) => ({
+            roundNumber: idx + 1,
+            headline: item?.headline || `Round ${idx + 1}`
+        }));
+
+        const ranked = [...this.players]
+            .sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+
+        const series = ranked.map((p, idx) => {
+            const byRound = new Map();
+            for (const entry of p.history) {
+                byRound.set(entry.roundNumber, entry);
+            }
+
+            let runningTotal = 0;
+            const points = [{ round: 0, total: 0, delta: 0 }];
+            for (let r = 1; r <= this.matchRounds; r += 1) {
+                const entry = byRound.get(r);
+                if (entry) {
+                    runningTotal = entry.totalPointsAfter;
+                    points.push({
+                        round: r,
+                        total: runningTotal,
+                        delta: entry.pointsEarned
+                    });
+                }
+                else {
+                    points.push({
+                        round: r,
+                        total: runningTotal,
+                        delta: 0
+                    });
+                }
+            }
+
+            return {
+                rank: idx + 1,
+                id: p.id,
+                name: p.name,
+                characterId: p.characterId,
+                totalPoints: p.totalPoints,
+                connected: p.connected,
+                points
+            };
+        });
+
+        return {
+            totalRounds: this.matchRounds,
+            rounds,
+            series
+        };
     }
 
     _stopTimer() {
@@ -859,6 +972,8 @@ export class GameEngine {
             paused: this.paused,
             totalRounds: effectiveTotal,
             selectedRoundCount: this.totalRounds,
+            scoringMode: this.scoringMode,
+            closestBonus: this.closestBonus,
             selectedCategories: [...this.selectedCategories],
             priceRange: this.getEffectivePriceRange(),
             availableListingCount: this.getAvailableListingCount(),
@@ -873,7 +988,8 @@ export class GameEngine {
             connectedCount: connectedPlayers.length,
             guessedCount,
             roundSummary: this.phase === 'round_results' ? this.lastRoundSummary : null,
-            highlights: this.phase === 'game_over' ? this._computeGameHighlights() : null
+            highlights: this.phase === 'game_over' ? this._computeGameHighlights() : null,
+            pointProgress: this.phase === 'game_over' ? this._computePointProgress() : null
         };
     }
 
@@ -890,6 +1006,8 @@ export class GameEngine {
             nextPhase: this.nextPhase,
             paused: this.paused,
             totalRounds: effectiveTotal,
+            scoringMode: this.scoringMode,
+            closestBonus: this.closestBonus,
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),
             phaseDurationMs: this.phaseDurationMs,

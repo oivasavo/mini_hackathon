@@ -1,4 +1,4 @@
-import { renderRoundGuessGraph } from './RoundChart';
+import { renderPointProgressGraph, renderRoundGuessGraph } from './RoundChart';
 import { renderQuiplashAvatarHtml } from '../data/characters';
 import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
@@ -31,6 +31,8 @@ export class HostGameView
         this.onCloseRoom = options.onCloseRoom || (() => {});
 
         this._lastSummaryRound = null;
+        this._lastProgressKey = null;
+        this._gameOverTab = 'standings'; // 'standings' | 'progress'
         this._lastHostPlayersKey = null;
         this._lastSoundPhaseKey = null;
         this._lastGuessedCount = 0;
@@ -57,6 +59,8 @@ export class HostGameView
         this.els.closeConfirmModal.classList.add('is-hidden');
         this.els.qrModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
+        this._lastProgressKey = null;
+        this._setGameOverTab('standings');
         this._lastHostPlayersKey = null;
         this._lastSoundPhaseKey = null;
         this._lastGuessedCount = 0;
@@ -106,11 +110,15 @@ export class HostGameView
         if (isGuessing || isCountdown)
         {
             this._lastSummaryRound = null;
+            this._lastProgressKey = null;
+            this._setGameOverTab('standings');
             this._renderTimedPhase(state);
         }
         else if (isResults)
         {
             this._stopSmoothTimer();
+            this._lastProgressKey = null;
+            this._setGameOverTab('standings');
             this._renderRoundResults(state);
         }
         else if (isGameOver)
@@ -128,9 +136,10 @@ export class HostGameView
         root.innerHTML = `
             <header class="tori-header">
                 <div class="tori-header-inner tori-header-inner--wide">
-                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="ToriPeli Host - Back to front page">
+                    <button type="button" class="tori-brand" data-el="brandLogo" aria-label="toriPeli Beta Host - Back to front page">
                         <span class="tori-brand-tori">tori</span>
                         <span class="tori-brand-peli">Peli</span>
+                        <span class="tori-brand-beta">Beta</span>
                         <span class="tori-host-chip">HOST</span>
                     </button>
                     <div class="tori-header-nav">
@@ -172,7 +181,7 @@ export class HostGameView
                             <div class="tori-phase-bar">
                                 <div class="tori-phase-title-group">
                                     <span class="tori-phase-kicker" data-el="phaseTitle">Text</span>
-                                    <span class="tori-max-pts-pill" data-el="maxPointsText">Max 100 pts</span>
+                                    <span class="tori-max-pts-pill" data-el="maxPointsText">Max ${PART_MAX_POINTS.part1} pts</span>
                                 </div>
                                 <div class="tori-timer-box">
                                     <span class="tori-timer-value" data-el="timerValue">20s</span>
@@ -249,9 +258,22 @@ export class HostGameView
                         <section class="tori-panel tori-gameover-card">
                             <div class="tori-gameover-banner">
                                 <h1>Final Scoreboard</h1>
+                                <div class="tori-gameover-tabs" role="tablist" aria-label="Final scoreboard views">
+                                    <button type="button" role="tab" class="tori-gameover-tab is-active" data-el="tabStandingsBtn" aria-selected="true">
+                                        Standings
+                                    </button>
+                                    <button type="button" role="tab" class="tori-gameover-tab" data-el="tabProgressBtn" aria-selected="false">
+                                        Progress Graph
+                                    </button>
+                                </div>
                             </div>
-                            <div class="tori-podium" data-el="finalPodium"></div>
-                            <div class="tori-score-table-wrap" data-el="finalScoreboard"></div>
+                            <div class="tori-gameover-tab-panel" data-el="standingsTabPanel">
+                                <div class="tori-podium" data-el="finalPodium"></div>
+                                <div class="tori-score-table-wrap" data-el="finalScoreboard"></div>
+                            </div>
+                            <div class="tori-gameover-tab-panel is-hidden" data-el="progressTabPanel">
+                                <div class="tori-progress-chart-area" data-el="finalProgressChart"></div>
+                            </div>
                             <div class="tori-gameover-actions">
                                 <button type="button" class="tori-btn tori-btn--primary" data-el="playAgainBtn">
                                     Play Again
@@ -356,6 +378,11 @@ export class HostGameView
             nextRoundBtn: q('[data-el="nextRoundBtn"]'),
 
             gameOverStage: q('[data-el="gameOverStage"]'),
+            tabStandingsBtn: q('[data-el="tabStandingsBtn"]'),
+            tabProgressBtn: q('[data-el="tabProgressBtn"]'),
+            standingsTabPanel: q('[data-el="standingsTabPanel"]'),
+            progressTabPanel: q('[data-el="progressTabPanel"]'),
+            finalProgressChart: q('[data-el="finalProgressChart"]'),
             finalPodium: q('[data-el="finalPodium"]'),
             finalHighlights: q('[data-el="finalHighlights"]'),
             finalScoreboard: q('[data-el="finalScoreboard"]'),
@@ -410,6 +437,8 @@ export class HostGameView
         this.els.pauseBtn.addEventListener('click', () => this.roomManager.togglePause());
         this.els.skipPhaseBtn.addEventListener('click', () => this.roomManager.skipCurrentPhase());
         this.els.nextRoundBtn.addEventListener('click', () => this.roomManager.nextRound());
+        this.els.tabStandingsBtn.addEventListener('click', () => this._setGameOverTab('standings'));
+        this.els.tabProgressBtn.addEventListener('click', () => this._setGameOverTab('progress'));
         this.els.playAgainBtn.addEventListener('click', () => this.roomManager.launchGame());
         this.els.backToWaitingBtn.addEventListener('click', () => this.roomManager.returnToLobby());
         this.els.closeRoomBtn.addEventListener('click', () =>
@@ -775,15 +804,18 @@ export class HostGameView
                 <tbody>
                     ${rows.map((r, i) =>
                     {
-                        const mood = r.pointsEarned >= 100 ? 'happy' : (r.pointsEarned === 0 ? 'sad' : 'idle');
+                        const mood = r.pointsEarned >= 75 ? 'happy' : (r.pointsEarned === 0 ? 'sad' : 'idle');
                         const avatarHtml = renderQuiplashAvatarHtml(r.characterId, { mood, size: 'xs' });
+                        const bonusTag = r.closestBonusPoints > 0
+                            ? ` <span class="tori-closest-badge" title="Closest-guess bonus +${r.closestBonusPoints} pts">🏆</span>`
+                            : '';
                         return `
                             <tr class="${!r.connected ? 'is-offline' : ''}">
                                 <td class="tori-td-rank">${i + 1}</td>
                                 <td class="tori-td-name">
                                     <span class="tori-td-player-cell">${avatarHtml}<span>${escapeHtml(r.name)}</span></span>
                                 </td>
-                                <td class="tori-td-delta">+${r.pointsEarned}</td>
+                                <td class="tori-td-delta">+${r.pointsEarned}${bonusTag}</td>
                                 <td class="tori-td-total">${r.totalPoints}</td>
                             </tr>
                         `;
@@ -793,9 +825,31 @@ export class HostGameView
         `;
     }
 
+    _setGameOverTab (tabName)
+    {
+        this._gameOverTab = tabName === 'progress' ? 'progress' : 'standings';
+        const showProgress = this._gameOverTab === 'progress';
+        this.els.tabStandingsBtn.classList.toggle('is-active', !showProgress);
+        this.els.tabStandingsBtn.setAttribute('aria-selected', String(!showProgress));
+        this.els.tabProgressBtn.classList.toggle('is-active', showProgress);
+        this.els.tabProgressBtn.setAttribute('aria-selected', String(showProgress));
+        this.els.standingsTabPanel.classList.toggle('is-hidden', showProgress);
+        this.els.progressTabPanel.classList.toggle('is-hidden', !showProgress);
+    }
+
     _renderGameOver (state)
     {
         const players = state.players || [];
+
+        const progress = state.pointProgress || null;
+        const progressKey = progress
+            ? `${progress.totalRounds}|${(progress.series || []).map((s) => `${s.id}:${s.totalPoints}`).join(';')}`
+            : 'none';
+        if (this._lastProgressKey !== progressKey)
+        {
+            this._lastProgressKey = progressKey;
+            renderPointProgressGraph(this.els.finalProgressChart, progress);
+        }
 
         const top3 = players.slice(0, 3);
         const medals = ['🥇', '🥈', '🥉'];
@@ -844,7 +898,7 @@ export class HostGameView
                             <strong>${best.guess} €</strong>
                             <span class="tori-highlight-actual">/ ${best.actualPrice} €</span>
                         </div>
-                        <div class="tori-highlight-off">${best.percentOff}% off</div>
+                        <div class="tori-highlight-off">${escapeHtml(best.accuracyLabel || `${best.percentOff}% off`)}</div>
                     </section>
                 `);
             }
@@ -869,7 +923,7 @@ export class HostGameView
                             <strong>${worst.guess} €</strong>
                             <span class="tori-highlight-actual">/ ${worst.actualPrice} €</span>
                         </div>
-                        <div class="tori-highlight-off">${worst.percentOff}% off</div>
+                        <div class="tori-highlight-off">${escapeHtml(worst.accuracyLabel || `${worst.percentOff}% off`)}</div>
                     </section>
                 `);
             }

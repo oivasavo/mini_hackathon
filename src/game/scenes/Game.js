@@ -25,7 +25,7 @@ export class Game extends Scene {
         const roomState = this.registry.get('roomState');
         const onBackToLobby = this.registry.get('onBackToLobby');
 
-        const titleText = this.add.text(centerX, centerY - 70, 'Hello World - ToriPeli', {
+        const titleText = this.add.text(centerX, centerY - 70, 'Hello World - toriPeli Beta', {
             fontFamily: 'Arial Black',
             fontSize: 48,
             color: TITLE_COLORS[this.colorIndex],

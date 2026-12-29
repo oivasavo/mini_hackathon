@@ -171,15 +171,23 @@ export function renderRoundGuessGraph (container, roundSummary)
         const color = row.characterId
             ? getCharacterColor(row.characterId)
             : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
-        const mood = row.pointsEarned >= 100 ? 'happy' : (row.pointsEarned === 0 ? 'sad' : 'idle');
+        const mood = row.pointsEarned >= 75 ? 'happy' : (row.pointsEarned === 0 ? 'sad' : 'idle');
         const avatarHtml = renderQuiplashAvatarHtml(row.characterId, { mood, size: 'xs' });
         const fmt = (v) => (v !== null && v !== undefined ? `${v}€` : '—');
+        const accHtml = row.accuracyLabel
+            ? `<span class="tori-legend-path">(${escapeHtml(row.accuracyLabel)})</span>`
+            : '';
+        const bonusHtml = row.closestBonusPoints > 0
+            ? `<span class="tori-closest-badge">🏆 +${row.closestBonusPoints}</span>`
+            : '';
         return `
             <div class="tori-chart-legend-item">
                 ${avatarHtml}
                 <span class="tori-legend-swatch" style="background: ${color};"></span>
                 <span class="tori-legend-name">${escapeHtml(row.name)}</span>
                 <span class="tori-legend-path">${fmt(row.part1)} → ${fmt(row.part2)} → ${fmt(row.part3)}</span>
+                ${accHtml}
+                ${bonusHtml}
                 <span class="tori-legend-pts">+${row.pointsEarned}</span>
             </div>
         `;
@@ -202,4 +210,245 @@ export function renderRoundGuessGraph (container, roundSummary)
         ${emptyNotice}
         <div class="tori-chart-legend">${legendItems}</div>
     `;
+}
+
+/**
+ * Cumulative points progress graph across rounds for the Final Scoreboard tab.
+ * Shows each player's total points trajectory from Start (0) through each round,
+ * with interactive player highlight to inspect per-round +delta point changes.
+ */
+export function renderPointProgressGraph (container, pointProgress)
+{
+    if (!container)
+    {
+        return;
+    }
+
+    const totalRounds = Number(pointProgress?.totalRounds || 0);
+    const series = Array.isArray(pointProgress?.series) ? pointProgress.series : [];
+
+    if (series.length === 0 || totalRounds <= 0)
+    {
+        container.innerHTML = '<p class="tori-empty-players">No player progress data yet.</p>';
+        return;
+    }
+
+    let maxPts = 0;
+    for (const player of series)
+    {
+        for (const pt of (player.points || []))
+        {
+            if (pt.total > maxPts)
+            {
+                maxPts = pt.total;
+            }
+        }
+    }
+
+    const yMax = niceCeiling(Math.max(maxPts * 1.15, 100));
+    const yMin = 0;
+
+    const width = 980;
+    const height = 470;
+    const padLeft = 88;
+    const padRight = 108;
+    const padTop = 42;
+    const padBottom = 56;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const xForRound = (roundIdx) => padLeft + (plotW * roundIdx) / totalRounds;
+    const yForPts = (val) =>
+    {
+        const clamped = Math.max(yMin, Math.min(yMax, val));
+        const ratio = (clamped - yMin) / (yMax - yMin || 1);
+        return padTop + plotH * (1 - ratio);
+    };
+
+    // Horizontal gridlines & Y-axis labels
+    const tickCount = 4;
+    let gridSvg = '';
+    for (let i = 0; i <= tickCount; i += 1)
+    {
+        const val = Math.round((yMax / tickCount) * i);
+        const y = yForPts(val);
+        gridSvg += `
+            <line x1="${padLeft}" y1="${y}" x2="${width - padRight}" y2="${y}" stroke="#f0dfe1" stroke-width="1.5" />
+            <text x="${padLeft - 12}" y="${y + 6}" text-anchor="end" font-size="16" font-weight="700" fill="#5c6670">${val} pts</text>
+        `;
+    }
+
+    // Vertical round guides & X-axis labels
+    let xGuidesSvg = '';
+    for (let r = 0; r <= totalRounds; r += 1)
+    {
+        const x = xForRound(r);
+        const label = r === 0 ? 'Start' : `R${r}`;
+        if (r > 0)
+        {
+            xGuidesSvg += `<line x1="${x}" y1="${padTop}" x2="${x}" y2="${padTop + plotH}" stroke="#f5e3e5" stroke-width="1.8" stroke-dasharray="6 6" />`;
+        }
+        xGuidesSvg += `<text x="${x}" y="${height - 16}" text-anchor="middle" font-size="17" font-weight="900" fill="#1f2429">${label}</text>`;
+    }
+
+    // Compute collision-free Y positions for right-hand final score labels
+    const endLabels = series.map((player, index) =>
+    {
+        const lastPt = (player.points && player.points.length > 0)
+            ? player.points[player.points.length - 1]
+            : { total: player.totalPoints || 0 };
+        return {
+            index,
+            id: player.id,
+            y: yForPts(lastPt.total),
+            total: lastPt.total
+        };
+    }).sort((a, b) => a.y - b.y);
+
+    const minLabelGap = 22;
+    for (let i = 1; i < endLabels.length; i += 1)
+    {
+        if (endLabels[i].y - endLabels[i - 1].y < minLabelGap)
+        {
+            endLabels[i].y = endLabels[i - 1].y + minLabelGap;
+        }
+    }
+    const maxLabelY = padTop + plotH - 4;
+    if (endLabels.length > 0 && endLabels[endLabels.length - 1].y > maxLabelY)
+    {
+        const shift = endLabels[endLabels.length - 1].y - maxLabelY;
+        for (const item of endLabels)
+        {
+            item.y = Math.max(padTop + 10, item.y - shift);
+        }
+    }
+    const endLabelYById = new Map(endLabels.map((l) => [l.id, l.y]));
+
+    const showDeltaAlways = series.length <= 2;
+
+    // Render lower-ranked players first so #1 leader sits cleanly on top
+    const drawOrder = series.map((player, index) => ({ player, index })).reverse();
+    let seriesSvg = '';
+
+    for (const { player, index } of drawOrder)
+    {
+        const color = player.characterId
+            ? getCharacterColor(player.characterId)
+            : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
+        const pts = (player.points || []).map((pt) => ({
+            round: pt.round,
+            total: pt.total,
+            delta: pt.delta,
+            x: xForRound(pt.round),
+            y: yForPts(pt.total)
+        }));
+
+        const poly = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+        const endY = endLabelYById.get(player.id) ?? (pts[pts.length - 1]?.y ?? padTop);
+        const endX = xForRound(totalRounds) + 12;
+
+        const dotsSvg = pts.map((pt) =>
+        {
+            const tip = pt.round === 0
+                ? `${player.name} • Start: 0 pts`
+                : `${player.name} • Round ${pt.round}: ${pt.total} pts (+${pt.delta})`;
+            const deltaText = pt.round > 0
+                ? `<text class="tori-progress-delta-label ${showDeltaAlways ? 'is-always' : ''}" x="${pt.x.toFixed(1)}" y="${Math.max(padTop + 14, pt.y - 13).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="900" fill="${color}">+${pt.delta}</text>`
+                : '';
+            return `
+                <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${pt.round === 0 ? '5.5' : '7.5'}" fill="${color}" stroke="#ffffff" stroke-width="2.4">
+                    <title>${escapeHtml(tip)}</title>
+                </circle>
+                ${deltaText}
+            `;
+        }).join('');
+
+        seriesSvg += `
+            <g class="tori-progress-series" data-player-id="${escapeHtml(player.id)}">
+                <polyline points="${poly}" fill="none" stroke="${color}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+                ${dotsSvg}
+                <text class="tori-progress-end-label" x="${endX.toFixed(1)}" y="${(endY + 5).toFixed(1)}" font-size="15" font-weight="900" fill="${color}">${player.totalPoints} pts</text>
+            </g>
+        `;
+    }
+
+    const legendItems = series.map((player, index) =>
+    {
+        const color = player.characterId
+            ? getCharacterColor(player.characterId)
+            : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
+        const mood = index === 0 ? 'happy' : 'idle';
+        const avatarHtml = renderQuiplashAvatarHtml(player.characterId, { mood, size: 'xs' });
+        const deltas = (player.points || [])
+            .filter((pt) => pt.round > 0)
+            .map((pt) => `+${pt.delta}`)
+            .join(' → ');
+
+        return `
+            <button type="button" class="tori-chart-legend-item tori-progress-legend-btn" data-player-id="${escapeHtml(player.id)}" aria-pressed="false">
+                ${avatarHtml}
+                <span class="tori-legend-swatch" style="background: ${color};"></span>
+                <span class="tori-legend-name">${escapeHtml(player.name)}</span>
+                <span class="tori-legend-path">${deltas}</span>
+                <span class="tori-legend-pts">${player.totalPoints} pts</span>
+            </button>
+        `;
+    }).join('');
+
+    const hintHtml = series.length > 1
+        ? '<p class="tori-progress-hint">Tap a player below to highlight their round-by-round point changes.</p>'
+        : '';
+
+    container.innerHTML = `
+        <div class="tori-chart-wrap">
+            <svg class="tori-chart-svg tori-progress-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Player points progress graph across rounds">
+                <rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" rx="10" fill="#fffafa" />
+                ${gridSvg}
+                ${xGuidesSvg}
+                ${seriesSvg}
+            </svg>
+        </div>
+        ${hintHtml}
+        <div class="tori-chart-legend">${legendItems}</div>
+    `;
+
+    // Interactive highlight on click/tap
+    let focusedPlayerId = null;
+    const svgEl = container.querySelector('.tori-progress-svg');
+    const seriesEls = Array.from(container.querySelectorAll('.tori-progress-series'));
+    const legendBtns = Array.from(container.querySelectorAll('.tori-progress-legend-btn'));
+
+    const applyFocus = (playerId) =>
+    {
+        focusedPlayerId = focusedPlayerId === playerId ? null : playerId;
+        for (const g of seriesEls)
+        {
+            const id = g.getAttribute('data-player-id');
+            const isMatch = focusedPlayerId !== null && id === focusedPlayerId;
+            const isDim = focusedPlayerId !== null && id !== focusedPlayerId;
+            g.classList.toggle('is-focused', isMatch);
+            g.classList.toggle('is-dimmed', isDim);
+            if (isMatch && svgEl)
+            {
+                svgEl.appendChild(g);
+            }
+        }
+        for (const btn of legendBtns)
+        {
+            const id = btn.getAttribute('data-player-id');
+            const isMatch = focusedPlayerId !== null && id === focusedPlayerId;
+            const isDim = focusedPlayerId !== null && id !== focusedPlayerId;
+            btn.classList.toggle('is-focused', isMatch);
+            btn.classList.toggle('is-dimmed', isDim);
+            btn.setAttribute('aria-pressed', String(isMatch));
+        }
+    };
+
+    for (const btn of legendBtns)
+    {
+        btn.addEventListener('click', () =>
+        {
+            applyFocus(btn.getAttribute('data-player-id'));
+        });
+    }
 }
