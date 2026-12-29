@@ -4,9 +4,42 @@ import { GameEngine } from '../game/GameEngine';
 const PEER_PREFIX = 'toripeli-v1-room-';
 const LOCAL_CHANNEL_NAME = 'toripeli-local-rooms-v1';
 const LOCAL_PROBE_TIMEOUT_MS = 280;
-const HOST_SIGNAL_TIMEOUT_MS = 6000;
-const JOIN_TIMEOUT_MS = 8500;
+const HOST_SIGNAL_TIMEOUT_MS = 7000;
+const JOIN_SIGNAL_TIMEOUT_MS = 7000;
+const JOIN_ATTEMPT_TIMEOUT_MS = 7500;
+const JOIN_RESEND_DELAY_MS = 2500;
+const PEER_UNAVAILABLE_RETRY_DELAY_MS = 900;
+const MAX_JOIN_ATTEMPTS = 2;
+const MAX_UNAVAILABLE_RETRIES = 1;
 const MAX_CODE_ATTEMPTS = 6;
+
+// Verified dual-stack (IPv4 + IPv6) STUN servers across independent providers & ports.
+// Explicitly overrides PeerJS defaults to drop defunct *.turn.peerjs.com entries.
+const PEER_ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+];
+
+const FATAL_HOST_PEER_ERRORS = new Set([
+    'unavailable-id',
+    'invalid-id',
+    'invalid-key',
+    'ssl-unavailable',
+    'browser-incompatible'
+]);
+
+function createPeerOptions ()
+{
+    return {
+        debug: 0,
+        config: {
+            iceServers: PEER_ICE_SERVERS.map((entry) => ({ ...entry })),
+            iceCandidatePoolSize: 4
+        }
+    };
+}
 
 function createId ()
 {
@@ -44,6 +77,10 @@ export class RoomManager
         this.localPlayerId = null;
         this.currentState = null;
 
+        this._hostReconnectTimer = null;
+        this._hostReconnectAttempts = 0;
+        this._hostReconnectFatal = false;
+
         this.listeners = {
             state: new Set(),
             roomClosed: new Set(),
@@ -51,9 +88,23 @@ export class RoomManager
         };
 
         this._boundUnload = () => this.leaveRoom(true);
+        this._boundNetworkOnline = () => this._maybeReconnectHostPeer();
+        this._boundVisibilityChange = () =>
+        {
+            if (typeof document !== 'undefined' && document.visibilityState === 'visible')
+            {
+                this._maybeReconnectHostPeer();
+            }
+        };
+
         if (typeof window !== 'undefined')
         {
             window.addEventListener('beforeunload', this._boundUnload);
+            window.addEventListener('online', this._boundNetworkOnline);
+        }
+        if (typeof document !== 'undefined')
+        {
+            document.addEventListener('visibilitychange', this._boundVisibilityChange);
         }
     }
 
@@ -476,6 +527,10 @@ export class RoomManager
             this.hostConnection = null;
         }
 
+        this._clearHostReconnectTimer();
+        this._hostReconnectAttempts = 0;
+        this._hostReconnectFatal = false;
+
         if (this.peer)
         {
             try { this.peer.destroy(); } catch (_) { /* ignore */ }
@@ -501,6 +556,11 @@ export class RoomManager
         if (typeof window !== 'undefined')
         {
             window.removeEventListener('beforeunload', this._boundUnload);
+            window.removeEventListener('online', this._boundNetworkOnline);
+        }
+        if (typeof document !== 'undefined')
+        {
+            document.removeEventListener('visibilitychange', this._boundVisibilityChange);
         }
     }
 
@@ -615,12 +675,95 @@ export class RoomManager
         }
     }
 
+    _clearHostReconnectTimer ()
+    {
+        if (this._hostReconnectTimer)
+        {
+            clearTimeout(this._hostReconnectTimer);
+            this._hostReconnectTimer = null;
+        }
+    }
+
+    _scheduleHostReconnect (peer)
+    {
+        if (
+            this.role !== 'host'
+            || this.mode !== 'online'
+            || this.peer !== peer
+            || !peer
+            || peer.destroyed
+            || this._hostReconnectFatal
+            || this._hostReconnectTimer
+        )
+        {
+            return;
+        }
+
+        const delayMs = Math.min(15000, 1000 * (2 ** Math.min(this._hostReconnectAttempts, 4)));
+        this._hostReconnectAttempts += 1;
+
+        this._hostReconnectTimer = setTimeout(() =>
+        {
+            this._hostReconnectTimer = null;
+            if (
+                this.role !== 'host'
+                || this.mode !== 'online'
+                || this.peer !== peer
+                || peer.destroyed
+                || !peer.disconnected
+                || this._hostReconnectFatal
+            )
+            {
+                return;
+            }
+
+            try
+            {
+                peer.reconnect();
+            }
+            catch (err)
+            {
+                console.warn('[RoomManager] Host signaling reconnect failed:', err);
+                this._scheduleHostReconnect(peer);
+            }
+        }, delayMs);
+    }
+
+    _maybeReconnectHostPeer ()
+    {
+        const peer = this.peer;
+        if (
+            this.role !== 'host'
+            || this.mode !== 'online'
+            || !peer
+            || peer.destroyed
+            || !peer.disconnected
+            || this._hostReconnectFatal
+        )
+        {
+            return;
+        }
+
+        this._clearHostReconnectTimer();
+        this._hostReconnectAttempts = 0;
+
+        try
+        {
+            peer.reconnect();
+        }
+        catch (err)
+        {
+            console.warn('[RoomManager] Immediate host signaling reconnect failed:', err);
+            this._scheduleHostReconnect(peer);
+        }
+    }
+
     _tryRegisterHostPeer (code)
     {
         return new Promise((resolve) =>
         {
             let settled = false;
-            const peer = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
+            const peer = new Peer(`${PEER_PREFIX}${code}`, createPeerOptions());
 
             const finish = (outcome) =>
             {
@@ -662,6 +805,21 @@ export class RoomManager
 
     _bindHostPeerEvents (peer)
     {
+        peer.on('open', () =>
+        {
+            if (this.peer !== peer)
+            {
+                return;
+            }
+            this._hostReconnectAttempts = 0;
+            this._clearHostReconnectTimer();
+        });
+
+        peer.on('disconnected', () =>
+        {
+            this._scheduleHostReconnect(peer);
+        });
+
         peer.on('connection', (conn) =>
         {
             let boundPlayerId = null;
@@ -678,10 +836,20 @@ export class RoomManager
                     const guestName = sanitizeName(msg.name);
                     if (!guestName)
                     {
-                        conn.send({
-                            type: 'JOIN_ERROR',
-                            message: 'A player name is required to join.'
-                        });
+                        if (conn.open)
+                        {
+                            try
+                            {
+                                conn.send({
+                                    type: 'JOIN_ERROR',
+                                    message: 'A player name is required to join.'
+                                });
+                            }
+                            catch (_)
+                            {
+                                // Ignore
+                            }
+                        }
                         setTimeout(() => conn.close(), 120);
                         return;
                     }
@@ -695,23 +863,53 @@ export class RoomManager
                         this._handleReplacedPlayerSession(joinResult.replacedPlayerId);
                     }
 
-                    // Send explicit confirmation including inheritance notice if applicable
-                    if (joinResult && joinResult.inherited)
+                    const sendInheritNotice = () =>
                     {
-                        try
+                        if (joinResult && joinResult.inherited && conn.open)
                         {
-                            conn.send({
-                                type: 'NOTICE',
-                                message: `Welcome back, ${guestName}! Inherited ${joinResult.inheritedPoints} pts.`
-                            });
+                            try
+                            {
+                                conn.send({
+                                    type: 'NOTICE',
+                                    message: `Welcome back, ${guestName}! Inherited ${joinResult.inheritedPoints} pts.`
+                                });
+                            }
+                            catch (_)
+                            {
+                                // Ignore
+                            }
                         }
-                        catch (_)
-                        {
-                            // Ignore
-                        }
-                    }
+                    };
 
-                    this._broadcastHostState();
+                    if (conn.open)
+                    {
+                        sendInheritNotice();
+                        this._broadcastHostState();
+                    }
+                    else
+                    {
+                        this._broadcastHostState();
+                        const pid = boundPlayerId;
+                        conn.once('open', () =>
+                        {
+                            if (!this.engine || this.peerConnections.get(pid) !== conn || !conn.open)
+                            {
+                                return;
+                            }
+                            sendInheritNotice();
+                            try
+                            {
+                                conn.send({
+                                    type: 'PLAYER_STATE',
+                                    state: this.engine.getPlayerView(pid, this._meta())
+                                });
+                            }
+                            catch (_)
+                            {
+                                // Ignore
+                            }
+                        });
+                    }
                 }
                 else if (msg.type === 'DRAFT_GUESS')
                 {
@@ -773,6 +971,16 @@ export class RoomManager
         peer.on('error', (err) =>
         {
             console.warn('[RoomManager] Host peer error:', err);
+            if (err && FATAL_HOST_PEER_ERRORS.has(err.type))
+            {
+                this._hostReconnectFatal = true;
+                this._clearHostReconnectTimer();
+                return;
+            }
+            if (peer.disconnected && !peer.destroyed)
+            {
+                this._scheduleHostReconnect(peer);
+            }
         });
     }
 
@@ -1024,9 +1232,57 @@ export class RoomManager
         {
             let settled = false;
             let joined = false;
-            const peer = new Peer(undefined, { debug: 0 });
+            let activeConn = null;
+            let attempt = 0;
+            let unavailableRetries = 0;
+            let sawHostSignaling = false;
+
+            let signalTimer = null;
+            let attemptTimer = null;
+            let retryTimer = null;
+            let resendJoinTimer = null;
+
+            const peer = new Peer(undefined, createPeerOptions());
             this.peer = peer;
             this.mode = 'online';
+
+            const clearAllTimers = () =>
+            {
+                if (signalTimer)
+                {
+                    clearTimeout(signalTimer);
+                    signalTimer = null;
+                }
+                if (attemptTimer)
+                {
+                    clearTimeout(attemptTimer);
+                    attemptTimer = null;
+                }
+                if (retryTimer)
+                {
+                    clearTimeout(retryTimer);
+                    retryTimer = null;
+                }
+                if (resendJoinTimer)
+                {
+                    clearTimeout(resendJoinTimer);
+                    resendJoinTimer = null;
+                }
+            };
+
+            const closeActiveConn = () =>
+            {
+                const stale = activeConn;
+                activeConn = null;
+                if (stale)
+                {
+                    if (this.hostConnection === stale)
+                    {
+                        this.hostConnection = null;
+                    }
+                    try { stale.close(); } catch (_) { /* ignore */ }
+                }
+            };
 
             const failJoin = (message) =>
             {
@@ -1035,33 +1291,159 @@ export class RoomManager
                     return;
                 }
                 settled = true;
-                clearTimeout(timer);
-                this.leaveRoom(false);
+                clearAllTimers();
+                closeActiveConn();
+                if (this.peer === peer)
+                {
+                    this.leaveRoom(false);
+                }
                 reject(new Error(message));
             };
 
-            const timer = setTimeout(() =>
+            const buildP2PFailureMessage = () =>
             {
-                failJoin(`No live room found with code ${code}. Check the code and try again.`);
-            }, JOIN_TIMEOUT_MS);
+                if (sawHostSignaling)
+                {
+                    return `Could not establish a direct connection to room ${code}. Your Wi-Fi or mobile network may be blocking peer-to-peer traffic — try switching between Wi-Fi and mobile data, then retry.`;
+                }
+                return `Timed out connecting to room ${code}. Your network may be blocking direct peer-to-peer traffic — try switching between Wi-Fi and mobile data, or check the room code.`;
+            };
 
-            peer.on('open', () =>
+            const startConnectAttempt = () =>
             {
+                if (settled || joined || this.peer !== peer)
+                {
+                    return;
+                }
+
+                if (peer.destroyed || peer.disconnected)
+                {
+                    failJoin('Could not reach the room server. Please check your connection and try again.');
+                    return;
+                }
+
+                if (attemptTimer)
+                {
+                    clearTimeout(attemptTimer);
+                    attemptTimer = null;
+                }
+                if (retryTimer)
+                {
+                    clearTimeout(retryTimer);
+                    retryTimer = null;
+                }
+                if (resendJoinTimer)
+                {
+                    clearTimeout(resendJoinTimer);
+                    resendJoinTimer = null;
+                }
+
+                closeActiveConn();
+                attempt += 1;
+
                 const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
+                if (!conn)
+                {
+                    failJoin('Could not reach the room server. Please check your connection and try again.');
+                    return;
+                }
+
+                activeConn = conn;
                 this.hostConnection = conn;
+
+                const sendJoinPacket = () =>
+                {
+                    if (conn !== activeConn || !conn.open || settled)
+                    {
+                        return;
+                    }
+                    try
+                    {
+                        conn.send({
+                            type: 'JOIN',
+                            playerId,
+                            name
+                        });
+                    }
+                    catch (_)
+                    {
+                        // Ignore transient write errors
+                    }
+                };
+
+                const handleAttemptFailure = () =>
+                {
+                    if (conn !== activeConn || this.peer !== peer)
+                    {
+                        return;
+                    }
+
+                    if (!settled)
+                    {
+                        if (attempt < MAX_JOIN_ATTEMPTS)
+                        {
+                            startConnectAttempt();
+                            return;
+                        }
+                        failJoin(buildP2PFailureMessage());
+                    }
+                    else if (joined)
+                    {
+                        clearAllTimers();
+                        this.leaveRoom(false);
+                        this._emit('roomClosed', {
+                            reason: 'Connection to the host was lost. Rejoin with the same name and code to keep your points.'
+                        });
+                    }
+                };
+
+                attemptTimer = setTimeout(() =>
+                {
+                    if (settled || conn !== activeConn || this.peer !== peer)
+                    {
+                        return;
+                    }
+                    handleAttemptFailure();
+                }, JOIN_ATTEMPT_TIMEOUT_MS);
+
+                conn.on('iceStateChanged', (iceState) =>
+                {
+                    if (conn !== activeConn || this.peer !== peer)
+                    {
+                        return;
+                    }
+                    if (iceState === 'checking' || iceState === 'connected' || iceState === 'completed')
+                    {
+                        sawHostSignaling = true;
+                    }
+                    if (!settled && iceState === 'failed')
+                    {
+                        handleAttemptFailure();
+                    }
+                });
 
                 conn.on('open', () =>
                 {
-                    conn.send({
-                        type: 'JOIN',
-                        playerId,
-                        name
-                    });
+                    if (conn !== activeConn || settled || this.peer !== peer)
+                    {
+                        return;
+                    }
+                    sawHostSignaling = true;
+                    sendJoinPacket();
+
+                    // Guard against rare initial JOIN packet drop/race on the host DataChannel
+                    resendJoinTimer = setTimeout(() =>
+                    {
+                        if (!settled && conn === activeConn && conn.open && this.peer === peer)
+                        {
+                            sendJoinPacket();
+                        }
+                    }, JOIN_RESEND_DELAY_MS);
                 });
 
                 conn.on('data', (msg) =>
                 {
-                    if (!msg || typeof msg !== 'object')
+                    if (conn !== activeConn || this.peer !== peer || !msg || typeof msg !== 'object')
                     {
                         return;
                     }
@@ -1085,7 +1467,7 @@ export class RoomManager
                         {
                             settled = true;
                             joined = true;
-                            clearTimeout(timer);
+                            clearAllTimers();
                             this._emit('state', msg.state);
                             resolve(msg.state);
                         }
@@ -1097,40 +1479,78 @@ export class RoomManager
                     else if (msg.type === 'ROOM_CLOSED' && joined)
                     {
                         const reason = msg.reason || 'The host closed the room.';
+                        clearAllTimers();
                         this.leaveRoom(false);
                         this._emit('roomClosed', { reason });
                     }
                 });
 
-                const handleHostDrop = () =>
-                {
-                    if (!settled)
-                    {
-                        failJoin(`No live room found with code ${code}.`);
-                    }
-                    else if (joined)
-                    {
-                        this.leaveRoom(false);
-                        this._emit('roomClosed', { reason: 'Connection to the host was lost.' });
-                    }
-                };
+                conn.on('close', handleAttemptFailure);
+                conn.on('error', handleAttemptFailure);
+            };
 
-                conn.on('close', handleHostDrop);
-                conn.on('error', handleHostDrop);
+            signalTimer = setTimeout(() =>
+            {
+                if (settled || this.peer !== peer)
+                {
+                    return;
+                }
+                failJoin('Could not reach the room server. Please check your connection and try again.');
+            }, JOIN_SIGNAL_TIMEOUT_MS);
+
+            peer.on('open', () =>
+            {
+                if (settled || this.peer !== peer)
+                {
+                    return;
+                }
+                if (signalTimer)
+                {
+                    clearTimeout(signalTimer);
+                    signalTimer = null;
+                }
+                startConnectAttempt();
             });
 
             peer.on('error', (err) =>
             {
-                if (!settled)
+                if (settled || this.peer !== peer)
                 {
-                    if (err && err.type === 'peer-unavailable')
+                    return;
+                }
+
+                if (err && err.type === 'peer-unavailable')
+                {
+                    closeActiveConn();
+                    if (attemptTimer)
                     {
-                        failJoin(`No live room found with code ${code}.`);
+                        clearTimeout(attemptTimer);
+                        attemptTimer = null;
                     }
-                    else
+                    if (resendJoinTimer)
                     {
-                        failJoin('Could not reach the room server. Please check your connection and try again.');
+                        clearTimeout(resendJoinTimer);
+                        resendJoinTimer = null;
                     }
+
+                    // Brief single retry in case the host is momentarily reconnecting to signaling
+                    if (unavailableRetries < MAX_UNAVAILABLE_RETRIES)
+                    {
+                        unavailableRetries += 1;
+                        attempt = Math.max(0, attempt - 1);
+                        retryTimer = setTimeout(() =>
+                        {
+                            retryTimer = null;
+                            startConnectAttempt();
+                        }, PEER_UNAVAILABLE_RETRY_DELAY_MS);
+                        return;
+                    }
+
+                    failJoin(`No live room found with code ${code}. Check the code and try again.`);
+                }
+                else
+                {
+                    failJoin('Could not reach the room server. Please check your connection and try again.');
                 }
             });
         });
