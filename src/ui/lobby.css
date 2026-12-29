@@ -225,6 +225,40 @@
     height: calc(100dvh - 86px);
 }
 
+.tori-card-banner {
+    background: linear-gradient(135deg, var(--tori-red) 0%, var(--tori-red-bright) 100%);
+    color: var(--tori-white);
+    padding: 22px 24px 20px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.tori-card-banner h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+}
+
+.tori-card-banner p {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.tori-card--host-waiting .tori-card-banner {
+    padding: 14px 20px 12px;
+}
+
+.tori-card--host-waiting .tori-card-banner h1 {
+    font-size: 24px;
+}
+
+.tori-card--host-waiting .tori-card-banner p {
+    margin-top: 3px;
+    font-size: 13px;
+}
+
 .tori-card-body {
     flex: 1;
     min-height: 0;
@@ -238,7 +272,7 @@
 .tori-card--host-waiting .tori-card-body {
     padding: 14px 18px;
     gap: 10px;
-    overflow: hidden;
+    overflow-y: auto;
 }
 
 .tori-card--host-waiting [data-view="waiting"] {
