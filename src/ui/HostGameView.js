@@ -3,6 +3,7 @@ import { renderQuiplashAvatarHtml } from '../data/characters';
 import { PART_MAX_POINTS } from '../game/scoring';
 import { soundFX } from '../audio/SoundFX';
 import { buildRoomJoinUrl, isLocalhostOrigin, renderRoomQrSvg } from './roomInvite';
+import { setListingImage } from './listingImage';
 
 const PHASE_LABELS = {
     part1: { step: 1, title: 'Title' },
@@ -667,19 +668,7 @@ export class HostGameView
 
             const listing = state.listing || {};
             this.els.listingHeadline.textContent = listing.headline || '';
-
-            if (listing.image)
-            {
-                if (this.els.listingImage.getAttribute('src') !== listing.image)
-                {
-                    this.els.listingImage.src = listing.image;
-                }
-                this.els.listingImageWrap.classList.remove('is-hidden');
-            }
-            else
-            {
-                this.els.listingImageWrap.classList.add('is-hidden');
-            }
+            setListingImage(this.els.listingImage, this.els.listingImageWrap, listing.image);
 
             if (listing.description)
             {
