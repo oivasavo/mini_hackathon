@@ -256,6 +256,33 @@ export class RoomManager
         return this.engine.setGameMode(mode);
     }
 
+    setScammersTask (task)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setScammersTask(task);
+    }
+
+    setPhaseDuration (phaseKey, seconds)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.setPhaseDuration(phaseKey, seconds);
+    }
+
+    resetPhaseDurations (mode)
+    {
+        if (this.role !== 'host' || !this.engine)
+        {
+            return false;
+        }
+        return this.engine.resetPhaseDurations(mode);
+    }
+
     setTotalRounds (count)
     {
         if (this.role !== 'host' || !this.engine)

@@ -54,6 +54,7 @@ export class PlayerGameView
     hide ()
     {
         this.root.classList.add('is-hidden');
+        this.els.guessingBody.classList.remove('is-vote-phase');
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
         this._lastVoteRenderKey = null;
@@ -616,6 +617,9 @@ export class PlayerGameView
     {
         this.els.pausedBanner.classList.toggle('is-hidden', !state.paused);
 
+        const isScammers = state.gameMode === 'scammers_titles';
+        const isFunniest = isScammers && state.scammersTask === 'funniest';
+
         if (state.phase === 'countdown')
         {
             this._stopSmoothTimer();
@@ -629,7 +633,9 @@ export class PlayerGameView
                 // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
-                this.els.countdownLabel.textContent = state.nextPhase === 'write' ? 'Write a Title' : 'Title';
+                this.els.countdownLabel.textContent = state.nextPhase === 'write'
+                    ? (isFunniest ? 'Write the Funniest Title' : 'Write a Title')
+                    : 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
             }
@@ -638,7 +644,7 @@ export class PlayerGameView
                 // Between parts of one round: NO timer number, just huge phase name
                 let nextLabel = 'Image';
                 if (state.nextPhase === 'part3') nextLabel = 'Description';
-                else if (state.nextPhase === 'vote') nextLabel = 'Pick the Real Title';
+                else if (state.nextPhase === 'vote') nextLabel = isFunniest ? 'Vote for the Funniest' : 'Pick the Real Title';
                 this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
@@ -649,8 +655,8 @@ export class PlayerGameView
 
         this.els.countdownBox.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-hidden');
+        this.els.guessingBody.classList.toggle('is-vote-phase', state.phase === 'vote');
 
-        const isScammers = state.gameMode === 'scammers_titles';
         const phaseKey = `${state.currentRound}-${state.phase}`;
         if (this._lastPhaseKey !== phaseKey)
         {
@@ -664,7 +670,16 @@ export class PlayerGameView
         }
 
         this.els.roundText.textContent = `${state.currentRound}/${state.totalRounds}`;
-        this.els.phaseTitle.textContent = PLAYER_PHASE_TITLES[state.phase] || '';
+        if (isFunniest)
+        {
+            this.els.phaseTitle.textContent = state.phase === 'write'
+                ? 'Write the Funniest Title'
+                : 'Vote for the Funniest';
+        }
+        else
+        {
+            this.els.phaseTitle.textContent = PLAYER_PHASE_TITLES[state.phase] || '';
+        }
 
         const sec = Math.max(0, state.timeRemainingSec ?? 0);
         this.els.timerValue.textContent = `${sec}s`;
@@ -714,7 +729,12 @@ export class PlayerGameView
             this.els.voteStage.classList.add('is-hidden');
             this.els.titleForm.classList.remove('is-hidden');
 
-            this.els.maxPointsText.textContent = `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+            this.els.maxPointsText.textContent = isFunniest
+                ? `+${SCAMMERS_POINTS.fooledPlayer} pts / vote`
+                : `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+            this.els.titleInput.placeholder = isFunniest
+                ? 'Write the funniest title for this listing...'
+                : 'Guess the real title or write a convincing fake...';
             this.els.titleInput.disabled = disabled;
             this.els.submitTitleBtn.disabled = disabled;
 
@@ -739,9 +759,11 @@ export class PlayerGameView
             this.els.savedBox.classList.add('is-hidden');
             this.els.voteStage.classList.remove('is-hidden');
 
-            this.els.maxPointsText.textContent = `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+            this.els.maxPointsText.textContent = isFunniest
+                ? `+${SCAMMERS_POINTS.fooledPlayer} pts / vote`
+                : `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
 
-            if (me.isExactPart1)
+            if (!isFunniest && me.isExactPart1)
             {
                 this.els.exactSitOutBox.classList.remove('is-hidden');
                 this.els.votePickerBox.classList.add('is-hidden');
@@ -750,8 +772,20 @@ export class PlayerGameView
 
             this.els.exactSitOutBox.classList.add('is-hidden');
             this.els.votePickerBox.classList.remove('is-hidden');
+            this.els.votePrompt.textContent = isFunniest
+                ? 'Tap the funniest title, then lock it in:'
+                : 'Tap the real Tori listing title, then lock it in:';
 
             const choices = Array.isArray(state.voteChoices) ? state.voteChoices : [];
+            if (choices.length === 0)
+            {
+                this.els.votePrompt.textContent = 'No other titles to vote on — waiting for other players!';
+                this.els.voteChoicesList.innerHTML = '';
+                this.els.lockVoteBtn.classList.add('is-hidden');
+                this.els.voteLockedBanner.classList.add('is-hidden');
+                return;
+            }
+
             const isLocked = Boolean(cr.voteLocked);
             const serverSelected = cr.voteChoiceId || cr.draftVoteChoiceId || null;
             if (isLocked || (!this._selectedVoteChoiceId && serverSelected))
@@ -862,11 +896,24 @@ export class PlayerGameView
                 return;
             }
 
+            const isFunniest = state.scammersTask === 'funniest' || res.scammersTask === 'funniest';
             this.els.resPointsEarned.textContent = `+${res.pointsEarned} pts`;
 
             let part1Detail = 'No title submitted';
             let part1Pts = 0;
-            if (res.isExactGuess)
+            if (isFunniest)
+            {
+                if (res.submittedTitle)
+                {
+                    const voterNames = res.fooledVoterNames || [];
+                    const voteWord = voterNames.length === 1 ? 'vote' : 'votes';
+                    part1Detail = voterNames.length > 0
+                        ? `“${escapeHtml(res.submittedTitle)}” — Got ${voterNames.length} ${voteWord}: ${escapeHtml(voterNames.join(', '))}`
+                        : `“${escapeHtml(res.submittedTitle)}” — Got no votes`;
+                    part1Pts = res.bluffPoints;
+                }
+            }
+            else if (res.isExactGuess)
             {
                 part1Detail = `🎯 “${escapeHtml(res.submittedTitle)}” — Correct enough!`;
                 part1Pts = res.exactPoints;
@@ -882,7 +929,15 @@ export class PlayerGameView
 
             let part2Detail = 'No vote submitted';
             let part2Pts = 0;
-            if (res.isExactGuess)
+            if (isFunniest)
+            {
+                if (res.votedTitle)
+                {
+                    const authors = (res.votedAuthorNames || []).join(' & ');
+                    part2Detail = `Voted for “${escapeHtml(res.votedTitle)}” by ${escapeHtml(authors || 'another player')}`;
+                }
+            }
+            else if (res.isExactGuess)
             {
                 part2Detail = 'Sat out Part 2 (already guessed right!)';
             }
@@ -999,7 +1054,19 @@ export class PlayerGameView
             if (h.gameMode === 'scammers_titles')
             {
                 const summaryParts = [];
-                if (h.isExactGuess)
+                if (h.scammersTask === 'funniest')
+                {
+                    if (h.submittedTitle)
+                    {
+                        const votes = h.fooledCount || 0;
+                        summaryParts.push(`Got ${votes} ${votes === 1 ? 'vote' : 'votes'}`);
+                    }
+                    else
+                    {
+                        summaryParts.push('No submission');
+                    }
+                }
+                else if (h.isExactGuess)
                 {
                     summaryParts.push(`🎯 Exact hit (+${h.exactPoints})`);
                 }

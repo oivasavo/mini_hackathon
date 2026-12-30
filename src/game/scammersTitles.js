@@ -25,6 +25,35 @@ export function getGameModeMeta (mode)
     return GAME_MODES.find((m) => m.id === mode) || GAME_MODES[0];
 }
 
+export const SCAMMERS_TASKS = Object.freeze([
+    {
+        id: 'real_title',
+        label: 'Guess Real Title',
+        shortLabel: 'Real Title',
+        description: 'Guess the real listing title or fool everyone with a fake one'
+    },
+    {
+        id: 'funniest',
+        label: 'Funniest Title',
+        shortLabel: 'Funniest Title',
+        description: 'Write the funniest title for the photo and vote for your favorite (real title hidden)'
+    }
+]);
+
+export const DEFAULT_SCAMMERS_TASK = 'real_title';
+
+const VALID_SCAMMERS_TASK_IDS = new Set(SCAMMERS_TASKS.map((t) => t.id));
+
+export function isValidScammersTask (task)
+{
+    return VALID_SCAMMERS_TASK_IDS.has(task);
+}
+
+export function getScammersTaskMeta (task)
+{
+    return SCAMMERS_TASKS.find((t) => t.id === task) || SCAMMERS_TASKS[0];
+}
+
 export const SCAMMERS_POINTS = Object.freeze({
     exactGuess: 200,
     correctVote: 100,
@@ -229,12 +258,13 @@ export function isTitleCorrectEnough (guess, realHeadline)
 }
 
 /**
- * Evaluates all Part 1 submissions, identifies exact/correct-enough guessers,
- * merges duplicate fake titles (case/punctuation-insensitive), and builds the
- * shuffled Part 2 voting choices array.
+ * Evaluates all Part 1 submissions, identifies exact/correct-enough guessers
+ * (in 'real_title' task), merges duplicate player titles (case/punctuation-insensitive),
+ * and builds the shuffled Part 2 voting choices array.
  */
-export function buildVotingChoices (players, realHeadline)
+export function buildVotingChoices (players, realHeadline, { task = DEFAULT_SCAMMERS_TASK } = {})
 {
+    const isFunniest = task === 'funniest';
     const exactGuesserIds = new Set();
     const fakeByKey = new Map();
     let fakeCounter = 0;
@@ -247,7 +277,7 @@ export function buildVotingChoices (players, realHeadline)
             continue;
         }
 
-        if (isTitleCorrectEnough(rawText, realHeadline))
+        if (!isFunniest && isTitleCorrectEnough(rawText, realHeadline))
         {
             exactGuesserIds.add(player.id);
             continue;
@@ -274,14 +304,17 @@ export function buildVotingChoices (players, realHeadline)
         }
     }
 
-    const realChoice = {
-        id: 'real',
-        text: realHeadline,
-        isReal: true,
-        authorIds: []
-    };
-
-    const choices = [realChoice, ...fakeByKey.values()];
+    const choices = isFunniest
+        ? [...fakeByKey.values()]
+        : [
+            {
+                id: 'real',
+                text: realHeadline,
+                isReal: true,
+                authorIds: []
+            },
+            ...fakeByKey.values()
+        ];
 
     // Fisher-Yates shuffle
     for (let i = choices.length - 1; i > 0; i -= 1)
@@ -299,19 +332,29 @@ export function buildVotingChoices (players, realHeadline)
 
 /**
  * Scores all players for a Scammers' Titles round:
- *  - +200 pts for a correct-enough Part 1 title guess
- *  - +100 pts for picking the real title in Part 2
- *  - +50 pts per player who picked your fake title in Part 2
+ *  - 'real_title' task:
+ *      +200 pts for a correct-enough Part 1 title guess
+ *      +100 pts for picking the real title in Part 2
+ *      +50 pts per player who picked your fake title in Part 2
+ *  - 'funniest' task:
+ *      0 pts for matching the real title (disabled)
+ *      +50 pts per player who voted for your title in Part 2
  */
-export function calculateScammersRoundScores (players, choices, exactGuesserIds)
+export function calculateScammersRoundScores (
+    players,
+    choices,
+    exactGuesserIds,
+    { task = DEFAULT_SCAMMERS_TASK } = {}
+)
 {
+    const isFunniest = task === 'funniest';
     const choiceById = new Map(choices.map((c) => [c.id, c]));
     const playerById = new Map(players.map((p) => [p.id, p]));
     const results = new Map();
 
     for (const p of players)
     {
-        const isExact = exactGuesserIds.has(p.id);
+        const isExact = !isFunniest && exactGuesserIds.has(p.id);
         results.set(p.id, {
             submittedTitle: sanitizeSubmittedTitle(p.currentRound?.titleText || ''),
             isExactGuess: isExact,
@@ -351,14 +394,14 @@ export function calculateScammersRoundScores (players, choices, exactGuesserIds)
         }
 
         entry.votedTitle = choice.text;
-        entry.votedIsReal = Boolean(choice.isReal);
+        entry.votedIsReal = !isFunniest && Boolean(choice.isReal);
 
-        if (choice.isReal)
+        if (!isFunniest && choice.isReal)
         {
             entry.votePoints = SCAMMERS_POINTS.correctVote;
             entry.totalPoints += SCAMMERS_POINTS.correctVote;
         }
-        else
+        else if (!choice.isReal)
         {
             entry.votedAuthorNames = choice.authorIds
                 .map((aid) => playerById.get(aid)?.name)

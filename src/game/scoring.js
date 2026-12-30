@@ -6,6 +6,8 @@ export const PART_MAX_POINTS = {
 
 export const CLOSEST_BONUS_POINTS = 25;
 
+export const CLOSEST_RANK_MULTIPLIERS = Object.freeze([1, 0.75, 0.5]);
+
 export const SCORING_MODES = Object.freeze([
     {
         id: 'linear',
@@ -25,7 +27,7 @@ export const SCORING_MODES = Object.freeze([
     {
         id: 'closest',
         label: 'Closest Wins',
-        description: 'Closest guess per clue wins full points (ties share)'
+        description: 'Closest per clue: 1st 100%, 2nd 75%, 3rd 50% (ties share)'
     }
 ]);
 
@@ -286,43 +288,54 @@ export function calculateAllPlayerRoundScores (
             { key: 'part3', maxPoints: PART_MAX_POINTS.part3 }
         ];
 
-        // Find minimum linear distance per part across all players with a valid guess
-        const minDistByPart = {};
+        // Collect all valid linear distances per part for 1st (100%), 2nd (75%), 3rd (50%) ranking
+        const distancesByPart = {};
         for (const { key } of parts)
         {
-            let bestDist = Infinity;
+            const validDistances = [];
             for (const p of players)
             {
                 const g = p.currentRound?.[key];
                 if (g !== null && g !== undefined && Number.isFinite(g) && g >= 0)
                 {
-                    const dist = Math.abs(g - actualPrice);
-                    if (dist < bestDist)
-                    {
-                        bestDist = dist;
-                    }
+                    validDistances.push(Math.abs(g - actualPrice));
                 }
             }
-            minDistByPart[key] = bestDist;
+            distancesByPart[key] = validDistances;
         }
 
         for (const p of players)
         {
             const cr = p.currentRound || {};
-            const winPart = (key, maxPts) =>
+            const partRaw = (key, maxPts) =>
             {
                 const g = cr[key];
-                const best = minDistByPart[key];
-                if (g === null || g === undefined || !Number.isFinite(g) || g < 0 || !Number.isFinite(best))
+                if (g === null || g === undefined || !Number.isFinite(g) || g < 0)
                 {
                     return 0;
                 }
-                return Math.abs(Math.abs(g - actualPrice) - best) <= EPSILON ? maxPts : 0;
+                const dist = Math.abs(g - actualPrice);
+                // Competition rank: number of players strictly closer than this player (ties share rank)
+                let strictlyCloser = 0;
+                for (const otherDist of distancesByPart[key])
+                {
+                    if (otherDist < dist - EPSILON)
+                    {
+                        strictlyCloser += 1;
+                    }
+                }
+                const mult = CLOSEST_RANK_MULTIPLIERS[strictlyCloser] || 0;
+                return maxPts * mult;
             };
 
-            const part1Points = winPart('part1', PART_MAX_POINTS.part1);
-            const part2Points = winPart('part2', PART_MAX_POINTS.part2);
-            const part3Points = winPart('part3', PART_MAX_POINTS.part3);
+            const p1Raw = partRaw('part1', PART_MAX_POINTS.part1);
+            const p2Raw = partRaw('part2', PART_MAX_POINTS.part2);
+            const p3Raw = partRaw('part3', PART_MAX_POINTS.part3);
+
+            const part1Points = Math.round(p1Raw);
+            const part2Points = Math.round(p2Raw);
+            const part3Points = Math.round(p3Raw);
+            const totalPoints = Math.round(p1Raw + p2Raw + p3Raw);
             const finalGuess = cr.part3 ?? cr.part2 ?? cr.part1 ?? null;
 
             results.set(p.id, {
@@ -335,7 +348,7 @@ export function calculateAllPlayerRoundScores (
                 part3Points,
                 closestBonusPoints: 0,
                 isClosestWinner: false,
-                totalPoints: part1Points + part2Points + part3Points
+                totalPoints
             });
         }
     }

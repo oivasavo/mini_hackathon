@@ -305,7 +305,7 @@ export function renderPointProgressGraph (container, pointProgress)
         };
     }).sort((a, b) => a.y - b.y);
 
-    const minLabelGap = 22;
+    const minLabelGap = Math.max(15, Math.min(22, Math.floor(plotH / Math.max(1, endLabels.length))));
     for (let i = 1; i < endLabels.length; i += 1)
     {
         if (endLabels[i].y - endLabels[i - 1].y < minLabelGap)
@@ -319,10 +319,43 @@ export function renderPointProgressGraph (container, pointProgress)
         const shift = endLabels[endLabels.length - 1].y - maxLabelY;
         for (const item of endLabels)
         {
-            item.y = Math.max(padTop + 10, item.y - shift);
+            item.y -= shift;
+        }
+        for (let i = 0; i < endLabels.length; i += 1)
+        {
+            const minAllowed = padTop + 10 + i * minLabelGap;
+            if (endLabels[i].y < minAllowed)
+            {
+                endLabels[i].y = minAllowed;
+            }
         }
     }
     const endLabelYById = new Map(endLabels.map((l) => [l.id, l.y]));
+
+    // Group players sharing identical scores at a round so overlapping lines get a tiny visible separation
+    const overlapOffsetByKey = new Map();
+    for (let r = 1; r <= totalRounds; r += 1)
+    {
+        const byScore = new Map();
+        for (const player of series)
+        {
+            const pt = (player.points || []).find((entry) => entry.round === r);
+            if (!pt) continue;
+            const key = String(pt.total);
+            if (!byScore.has(key)) byScore.set(key, []);
+            byScore.get(key).push(player.id);
+        }
+        for (const ids of byScore.values())
+        {
+            if (ids.length <= 1) continue;
+            const step = Math.min(3.5, 14 / ids.length);
+            ids.forEach((id, i) =>
+            {
+                const offset = (i - (ids.length - 1) / 2) * step;
+                overlapOffsetByKey.set(`${id}:${r}`, offset);
+            });
+        }
+    }
 
     const showDeltaAlways = series.length <= 2;
 
@@ -335,13 +368,17 @@ export function renderPointProgressGraph (container, pointProgress)
         const color = player.characterId
             ? getCharacterColor(player.characterId)
             : PLAYER_PALETTE[index % PLAYER_PALETTE.length];
-        const pts = (player.points || []).map((pt) => ({
-            round: pt.round,
-            total: pt.total,
-            delta: pt.delta,
-            x: xForRound(pt.round),
-            y: yForPts(pt.total)
-        }));
+        const pts = (player.points || []).map((pt) =>
+        {
+            const yOffset = pt.round > 0 ? (overlapOffsetByKey.get(`${player.id}:${pt.round}`) || 0) : 0;
+            return {
+                round: pt.round,
+                total: pt.total,
+                delta: pt.delta,
+                x: xForRound(pt.round),
+                y: Math.max(padTop + 4, Math.min(padTop + plotH - 4, yForPts(pt.total) + yOffset))
+            };
+        });
 
         const poly = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
         const endY = endLabelYById.get(player.id) ?? (pts[pts.length - 1]?.y ?? padTop);

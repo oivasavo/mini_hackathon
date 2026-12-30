@@ -425,6 +425,114 @@
     text-decoration: underline;
 }
 
+/* Host Round Timers Controls */
+.tori-timers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.tori-timer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1.5px solid #efe0e2;
+}
+
+.tori-timer-row-label {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--tori-ink);
+    min-width: 0;
+}
+
+.tori-timer-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.tori-timer-step-btn {
+    appearance: none;
+    min-width: 38px;
+    height: 36px;
+    padding: 0 8px;
+    border-radius: 9px;
+    border: 1.5px solid #e4cfd1;
+    background: #fffafa;
+    color: var(--tori-ink);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.tori-timer-step-btn:hover:not(:disabled) {
+    border-color: var(--tori-red);
+    background: var(--tori-red-soft);
+    color: var(--tori-red-dark);
+}
+
+.tori-timer-step-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.tori-timer-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 68px;
+}
+
+.tori-timer-input {
+    width: 100%;
+    height: 36px;
+    box-sizing: border-box;
+    border: 1.5px solid #dfd0d2;
+    border-radius: 9px;
+    background: #ffffff;
+    color: var(--tori-ink);
+    font-size: 14px;
+    font-weight: 800;
+    text-align: center;
+    padding: 0 20px 0 6px;
+    font-variant-numeric: tabular-nums;
+    outline: none;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tori-timer-input:focus {
+    border-color: var(--tori-red);
+    box-shadow: 0 0 0 3px rgba(230, 50, 59, 0.14);
+}
+
+.tori-timer-unit {
+    position: absolute;
+    right: 8px;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--tori-muted);
+    pointer-events: none;
+}
+
+.tori-timers-footer {
+    justify-content: space-between;
+}
+
+.tori-timers-range-hint {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--tori-muted);
+}
+
 /* Host Price Range Controls */
 .tori-price-inputs {
     display: grid;
@@ -1511,9 +1619,12 @@
 }
 
 .tori-gameover-tab-panel {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 14px;
+    overflow: hidden;
 }
 
 .tori-gameover-tab-panel.is-hidden {
@@ -1521,13 +1632,48 @@
 }
 
 .tori-progress-chart-area {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.tori-progress-chart-area .tori-chart-wrap {
+    flex: 1 1 220px;
+    min-height: 190px;
+    max-height: 58%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.tori-progress-chart-area .tori-chart-svg {
+    max-height: 100%;
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    min-width: 0;
+}
+
+.tori-progress-chart-area .tori-chart-legend {
+    margin-top: 2px;
+    max-height: none;
+    overflow-y: visible;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.tori-progress-chart-area .tori-chart-legend-item {
+    flex-wrap: wrap;
+    row-gap: 4px;
 }
 
 .tori-progress-hint {
-    margin: 2px 0 0;
+    margin: 0;
+    flex-shrink: 0;
     text-align: center;
     font-size: 13px;
     font-weight: 700;
@@ -1778,6 +1924,23 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.tori-player-section [data-el="guessingBody"].is-vote-phase {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 2px;
+}
+
+.tori-player-section [data-el="guessingBody"].is-vote-phase .tori-player-clue {
+    flex: 0 0 auto;
+    overflow: visible;
+}
+
+.tori-player-section [data-el="guessingBody"].is-vote-phase .tori-player-clue-img {
+    flex: 0 0 auto;
+    min-height: 0;
+    max-height: 24dvh;
 }
 
 .tori-player-section.is-hidden {
@@ -2242,6 +2405,9 @@
     margin-top: 14px;
     border-top: 1px solid #f0dfe1;
     padding-top: 14px;
+    flex: 0 1 auto;
+    max-height: 46%;
+    overflow-y: auto;
 }
 
 .tori-host-choices-head {
@@ -2351,6 +2517,12 @@
     box-shadow: 0 6px 18px rgba(22, 163, 74, 0.14);
 }
 
+.tori-reveal-card--winner {
+    background: linear-gradient(135deg, #fffbeb, #fef3c7);
+    border-color: #f59e0b;
+    box-shadow: 0 6px 18px rgba(245, 158, 11, 0.18);
+}
+
 .tori-reveal-card--fake {
     background: #ffffff;
     border-color: #e5cfd1;
@@ -2375,6 +2547,11 @@
 
 .tori-reveal-badge--real {
     background: #16a34a;
+    color: #ffffff;
+}
+
+.tori-reveal-badge--winner {
+    background: #d97706;
     color: #ffffff;
 }
 
@@ -2513,6 +2690,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    flex-shrink: 0;
 }
 
 .tori-exact-sitout {
@@ -2553,6 +2731,14 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    padding-bottom: 4px;
+}
+
+.tori-vote-picker [data-el="lockVoteBtn"] {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: 0 -6px 14px rgba(255, 255, 255, 0.92), 0 6px 16px rgba(230, 50, 59, 0.28);
 }
 
 .tori-vote-prompt {

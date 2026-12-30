@@ -231,7 +231,7 @@ export class HostGameView
                                 </div>
 
                                 <div class="tori-host-choices is-hidden" data-el="hostVoteChoicesWrap">
-                                    <div class="tori-host-choices-head">Which title is real?</div>
+                                    <div class="tori-host-choices-head" data-el="hostVoteChoicesHead">Which title is real?</div>
                                     <div class="tori-host-choices-grid" data-el="hostVoteChoicesGrid"></div>
                                 </div>
                             </article>
@@ -395,6 +395,7 @@ export class HostGameView
             listingDescWrap: q('[data-el="listingDescWrap"]'),
             listingDescription: q('[data-el="listingDescription"]'),
             hostVoteChoicesWrap: q('[data-el="hostVoteChoicesWrap"]'),
+            hostVoteChoicesHead: q('[data-el="hostVoteChoicesHead"]'),
             hostVoteChoicesGrid: q('[data-el="hostVoteChoicesGrid"]'),
 
             guessedProgress: q('[data-el="guessedProgress"]'),
@@ -688,6 +689,7 @@ export class HostGameView
         this.els.pausedBanner.classList.toggle('is-hidden', !state.paused);
 
         const isScammers = state.gameMode === 'scammers_titles';
+        const isFunniest = isScammers && state.scammersTask === 'funniest';
 
         if (state.phase === 'countdown')
         {
@@ -701,7 +703,9 @@ export class HostGameView
                 // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
                 this.els.countdownRound.classList.remove('is-hidden');
-                this.els.countdownLabel.textContent = state.nextPhase === 'write' ? 'Write a Title' : 'Title';
+                this.els.countdownLabel.textContent = state.nextPhase === 'write'
+                    ? (isFunniest ? 'Write the Funniest Title' : 'Write a Title')
+                    : 'Title';
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
             }
@@ -710,7 +714,7 @@ export class HostGameView
                 // Between parts of a round: NO timer number, just huge next phase name
                 let nextLabel = 'Image';
                 if (state.nextPhase === 'part3') nextLabel = 'Description';
-                else if (state.nextPhase === 'vote') nextLabel = 'Pick the Real Title';
+                else if (state.nextPhase === 'vote') nextLabel = isFunniest ? 'Vote for the Funniest' : 'Pick the Real Title';
                 this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
@@ -723,16 +727,23 @@ export class HostGameView
             this.els.activeListingWrap.classList.remove('is-hidden');
 
             const meta = PHASE_LABELS[state.phase] || PHASE_LABELS.part1;
-            this.els.phaseTitle.textContent = meta.title;
-
-            if (isScammers)
+            if (isFunniest)
             {
+                this.els.phaseTitle.textContent = state.phase === 'write'
+                    ? 'Write the Funniest Title'
+                    : 'Vote for the Funniest';
+                this.els.maxPointsText.textContent = `+${SCAMMERS_POINTS.fooledPlayer} pts / vote`;
+            }
+            else if (isScammers)
+            {
+                this.els.phaseTitle.textContent = meta.title;
                 this.els.maxPointsText.textContent = state.phase === 'write'
                     ? `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`
                     : `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
             }
             else
             {
+                this.els.phaseTitle.textContent = meta.title;
                 const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
                 this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
             }
@@ -751,6 +762,18 @@ export class HostGameView
                 for (const stepEl of this.els.scammersSteps)
                 {
                     const stepNum = Number(stepEl.getAttribute('data-scammers-step'));
+                    if (stepNum === 1)
+                    {
+                        stepEl.textContent = isFunniest
+                            ? '1. Write Funniest Title'
+                            : `1. Write Title • +${SCAMMERS_POINTS.exactGuess} exact`;
+                    }
+                    else if (stepNum === 2)
+                    {
+                        stepEl.textContent = isFunniest
+                            ? `2. Vote Favorite • +${SCAMMERS_POINTS.fooledPlayer} / vote`
+                            : `2. Pick Real • +${SCAMMERS_POINTS.correctVote} / +${SCAMMERS_POINTS.fooledPlayer} bluff`;
+                    }
                     stepEl.classList.toggle('is-active', stepNum === meta.step);
                     stepEl.classList.toggle('is-done', stepNum < meta.step);
                 }
@@ -801,6 +824,9 @@ export class HostGameView
             const voteChoices = (state.phase === 'vote' && Array.isArray(state.voteChoices)) ? state.voteChoices : null;
             if (voteChoices && voteChoices.length > 0)
             {
+                this.els.hostVoteChoicesHead.textContent = isFunniest
+                    ? 'Which title is the funniest?'
+                    : 'Which title is real?';
                 this.els.hostVoteChoicesWrap.classList.remove('is-hidden');
                 const choicesKey = voteChoices.map((c) => `${c.id}:${c.text}`).join('|');
                 if (this._lastHostVoteChoicesKey !== choicesKey)
@@ -973,11 +999,12 @@ export class HostGameView
 
     _renderScammersReveal (summary)
     {
+        const isFunniest = summary.scammersTask === 'funniest';
         const exactGuessers = summary.exactGuessers || [];
         const choices = summary.revealedChoices || [];
         const parts = [];
 
-        if (exactGuessers.length > 0)
+        if (!isFunniest && exactGuessers.length > 0)
         {
             parts.push(`
                 <div class="tori-scammers-exact-banner">
@@ -999,6 +1026,42 @@ export class HostGameView
             <div class="tori-scammers-reveal-grid">
                 ${choices.map((c) =>
                 {
+                    if (isFunniest)
+                    {
+                        const authorsHtml = c.authors.map((a) => escapeHtml(a.name)).join(' & ');
+                        const votersHtml = c.voters.length > 0
+                            ? c.voters.map((v) => `
+                                <span class="tori-scammers-chip tori-scammers-chip--real">
+                                    ${renderQuiplashAvatarHtml(v.characterId, { mood: 'happy', size: 'xs' })}
+                                    <span>${escapeHtml(v.name)}</span>
+                                </span>
+                            `).join('')
+                            : '<span class="tori-scammers-empty-voters">No votes</span>';
+                        const ptsTag = c.bluffPointsEach > 0
+                            ? `<span class="tori-reveal-pts-tag tori-reveal-pts-tag--bluff">+${c.bluffPointsEach} pts${c.authors.length > 1 ? ' each' : ''}</span>`
+                            : `<span class="tori-reveal-pts-tag tori-reveal-pts-tag--zero">+0 pts</span>`;
+                        const cardClass = c.isTopVoted
+                            ? 'tori-reveal-card tori-reveal-card--winner'
+                            : 'tori-reveal-card tori-reveal-card--fake';
+                        const badgeClass = c.isTopVoted
+                            ? 'tori-reveal-badge tori-reveal-badge--winner'
+                            : 'tori-reveal-badge tori-reveal-badge--fake';
+                        const badgeText = c.isTopVoted
+                            ? `🏆 FUNNIEST • by ${authorsHtml}`
+                            : `by ${authorsHtml}`;
+
+                        return `
+                            <div class="${cardClass}">
+                                <div class="tori-reveal-card-top">
+                                    <span class="${badgeClass}">${badgeText}</span>
+                                    ${ptsTag}
+                                </div>
+                                <div class="tori-reveal-card-title">${escapeHtml(c.text)}</div>
+                                <div class="tori-reveal-card-voters">${votersHtml}</div>
+                            </div>
+                        `;
+                    }
+
                     const votersHtml = c.voters.length > 0
                         ? c.voters.map((v) => `
                             <span class="tori-scammers-chip ${c.isReal ? 'tori-scammers-chip--real' : 'tori-scammers-chip--fooled'}">
@@ -1091,9 +1154,11 @@ export class HostGameView
         const highlights = state.highlights || {};
         if (highlights.gameMode === 'scammers_titles')
         {
+            const isFunniest = highlights.scammersTask === 'funniest';
             const bestBluff = highlights.bestBluff;
             const sharpest = highlights.sharpestGuesser;
-            if (bestBluff || sharpest)
+            const crowdFavorite = highlights.crowdFavorite;
+            if (bestBluff || sharpest || crowdFavorite)
             {
                 this.els.finalHighlights.classList.remove('is-hidden');
                 const cards = [];
@@ -1103,10 +1168,16 @@ export class HostGameView
                     const imgHtml = bestBluff.image
                         ? `<img class="tori-highlight-thumb" src="${escapeHtml(bestBluff.image)}" alt="" />`
                         : '';
-                    const fooledWord = bestBluff.fooledCount === 1 ? 'player' : 'players';
+                    const countWord = isFunniest
+                        ? (bestBluff.fooledCount === 1 ? 'vote' : 'votes')
+                        : (bestBluff.fooledCount === 1 ? 'player' : 'players');
+                    const tagText = isFunniest ? '😂 Funniest Title' : '🎭 Master Scammer';
+                    const statText = isFunniest
+                        ? `Got ${bestBluff.fooledCount} ${countWord} (+${bestBluff.bluffPoints} pts)`
+                        : `Fooled ${bestBluff.fooledCount} ${countWord} (+${bestBluff.bluffPoints} pts)`;
                     cards.push(`
                         <section class="tori-panel tori-highlight-panel tori-highlight-panel--best">
-                            <span class="tori-highlight-tag">🎭 Master Scammer</span>
+                            <span class="tori-highlight-tag">${tagText}</span>
                             <div class="tori-highlight-listing">
                                 ${imgHtml}
                                 <div class="tori-highlight-title">Real: ${escapeHtml(bestBluff.headline)}</div>
@@ -1116,11 +1187,30 @@ export class HostGameView
                                 <div class="tori-highlight-player">${escapeHtml(bestBluff.playerName)}</div>
                             </div>
                             <div class="tori-highlight-quote">“${escapeHtml(bestBluff.fakeTitle)}”</div>
-                            <div class="tori-highlight-off">Fooled ${bestBluff.fooledCount} ${fooledWord} (+${bestBluff.bluffPoints} pts)</div>
+                            <div class="tori-highlight-off">${statText}</div>
                         </section>
                     `);
                 }
-                if (sharpest)
+                if (isFunniest && crowdFavorite)
+                {
+                    const charHtml = renderQuiplashAvatarHtml(crowdFavorite.characterId, { mood: 'happy', size: 'lg' });
+                    const voteWord = crowdFavorite.totalVotes === 1 ? 'vote' : 'votes';
+                    cards.push(`
+                        <section class="tori-panel tori-highlight-panel tori-highlight-panel--detective">
+                            <span class="tori-highlight-tag">👑 Crowd Favorite</span>
+                            <div class="tori-highlight-hero">
+                                ${charHtml}
+                                <div class="tori-highlight-player">${escapeHtml(crowdFavorite.playerName)}</div>
+                            </div>
+                            <div class="tori-highlight-big-stat">
+                                <strong>${crowdFavorite.totalVotes}</strong>
+                                <span class="tori-highlight-actual">${voteWord}</span>
+                            </div>
+                            <div class="tori-highlight-off">${crowdFavorite.totalPoints} total pts</div>
+                        </section>
+                    `);
+                }
+                else if (!isFunniest && sharpest)
                 {
                     const charHtml = renderQuiplashAvatarHtml(sharpest.characterId, { mood: 'happy', size: 'lg' });
                     const detailParts = [];
