@@ -8,10 +8,12 @@ import {
 } from './scoring.js';
 import {
     DEFAULT_GAME_MODE,
+    DEFAULT_SCAMMERS_TASK,
     SCAMMERS_POINTS,
     buildVotingChoices,
     calculateScammersRoundScores,
     isValidGameMode,
+    isValidScammersTask,
     sanitizeSubmittedTitle
 } from './scammersTitles.js';
 
@@ -27,6 +29,17 @@ export const PHASE_DURATIONS_SEC = {
     betweenHintsCountdown: 1,
     roundResultsAutoNext: 20
 };
+
+export const MIN_PHASE_DURATION_SEC = 5;
+export const MAX_PHASE_DURATION_SEC = 120;
+
+export const EDITABLE_PHASE_KEYS = Object.freeze([
+    'part1',
+    'part2',
+    'part3',
+    'write',
+    'vote'
+]);
 
 function createEmptyRoundGuesses() {
     return {
@@ -62,6 +75,7 @@ export class GameEngine {
         this.matchRounds = 5;
         this.currentRound = 0; // 1-based during gameplay
         this.gameMode = DEFAULT_GAME_MODE; // 'price' | 'scammers_titles'
+        this.scammersTask = DEFAULT_SCAMMERS_TASK; // 'real_title' | 'funniest'
         this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'write' | 'vote' | 'countdown' | 'round_results' | 'game_over'
         this.nextPhase = null;  // 'part1' | 'part2' | 'part3' | 'write' | 'vote' during 'countdown'
         this.paused = false;
@@ -71,6 +85,13 @@ export class GameEngine {
         this.priceMax = null; // null = highest available price
         this.scoringMode = DEFAULT_SCORING_MODE;
         this.closestBonus = false;
+        this.phaseDurationsSec = {
+            part1: PHASE_DURATIONS_SEC.part1,
+            part2: PHASE_DURATIONS_SEC.part2,
+            part3: PHASE_DURATIONS_SEC.part3,
+            write: PHASE_DURATIONS_SEC.write,
+            vote: PHASE_DURATIONS_SEC.vote
+        };
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
@@ -94,6 +115,52 @@ export class GameEngine {
             return true;
         }
         this.gameMode = mode;
+        this._notify();
+        return true;
+    }
+
+    setScammersTask(task) {
+        if (this.phase !== 'waiting' || !isValidScammersTask(task)) {
+            return false;
+        }
+        if (this.scammersTask === task) {
+            return true;
+        }
+        this.scammersTask = task;
+        this._notify();
+        return true;
+    }
+
+    setPhaseDuration(phaseKey, rawSeconds) {
+        if (this.phase !== 'waiting' || !EDITABLE_PHASE_KEYS.includes(phaseKey)) {
+            return false;
+        }
+        const parsed = Number(rawSeconds);
+        if (!Number.isFinite(parsed)) {
+            return false;
+        }
+        const clamped = Math.max(
+            MIN_PHASE_DURATION_SEC,
+            Math.min(MAX_PHASE_DURATION_SEC, Math.round(parsed))
+        );
+        if (this.phaseDurationsSec[phaseKey] === clamped) {
+            return true;
+        }
+        this.phaseDurationsSec[phaseKey] = clamped;
+        this._notify();
+        return true;
+    }
+
+    resetPhaseDurations(mode = this.gameMode) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const keys = mode === 'scammers_titles'
+            ? ['write', 'vote']
+            : ['part1', 'part2', 'part3'];
+        for (const key of keys) {
+            this.phaseDurationsSec[key] = PHASE_DURATIONS_SEC[key];
+        }
         this._notify();
         return true;
     }
@@ -769,7 +836,7 @@ export class GameEngine {
 
         const durationSec = customDurationSec !== null
             ? customDurationSec
-            : (PHASE_DURATIONS_SEC[phaseName] || 0);
+            : (this.phaseDurationsSec[phaseName] ?? PHASE_DURATIONS_SEC[phaseName] ?? 0);
         this.phaseDurationMs = durationSec * 1000;
         this.timeRemainingMs = this.phaseDurationMs;
         this._lastTickAt = Date.now();
@@ -859,7 +926,12 @@ export class GameEngine {
 
             const listing = this.getCurrentListing();
             const realHeadline = listing ? listing.headline : '';
-            const { choices, exactGuesserIds, fakeCount } = buildVotingChoices(this.players, realHeadline);
+            const isFunniest = this.scammersTask === 'funniest';
+            const { choices, exactGuesserIds, fakeCount } = buildVotingChoices(
+                this.players,
+                realHeadline,
+                { task: this.scammersTask }
+            );
             this.roundChoices = choices;
             this.exactGuesserIds = exactGuesserIds;
 
@@ -867,15 +939,20 @@ export class GameEngine {
                 player.currentRound.isExactPart1 = exactGuesserIds.has(player.id);
             }
 
-            // Part 2 is playable only if at least one fake title exists AND at least one
-            // connected non-exempt player has >= 2 selectable titles (so they aren't forced to only see the real title)
-            const hasPlayableVoter = fakeCount > 0 && this.players.some((p) => {
-                if (!p.connected || exactGuesserIds.has(p.id)) {
-                    return false;
-                }
-                const visibleOptions = choices.filter((c) => !c.authorIds.includes(p.id));
-                return visibleOptions.length >= 2;
-            });
+            // Part 2 playability check:
+            //  - 'funniest': at least 1 submitted title AND at least 1 connected player has >= 1 votable choice
+            //  - 'real_title': at least 1 fake title AND at least 1 connected non-exempt player has >= 2 choices
+            const hasPlayableVoter = isFunniest
+                ? (choices.length > 0 && this.players.some((p) => (
+                    p.connected && choices.some((c) => !c.authorIds.includes(p.id))
+                )))
+                : (fakeCount > 0 && this.players.some((p) => {
+                    if (!p.connected || exactGuesserIds.has(p.id)) {
+                        return false;
+                    }
+                    const visibleOptions = choices.filter((c) => !c.authorIds.includes(p.id));
+                    return visibleOptions.length >= 2;
+                }));
 
             if (hasPlayableVoter) {
                 this._enterPhase('countdown', 'vote', PHASE_DURATIONS_SEC.betweenHintsCountdown);
@@ -1026,7 +1103,12 @@ export class GameEngine {
 
         const listing = this.getCurrentListing();
         const playerById = new Map(this.players.map((p) => [p.id, p]));
-        const scoreByPlayerId = calculateScammersRoundScores(this.players, this.roundChoices, this.exactGuesserIds);
+        const scoreByPlayerId = calculateScammersRoundScores(
+            this.players,
+            this.roundChoices,
+            this.exactGuesserIds,
+            { task: this.scammersTask }
+        );
 
         const roundRows = [];
 
@@ -1036,6 +1118,7 @@ export class GameEngine {
 
             const result = {
                 gameMode: 'scammers_titles',
+                scammersTask: this.scammersTask,
                 roundNumber: this.currentRound,
                 headline: listing ? listing.headline : '',
                 category: listing ? listing.category : '',
@@ -1085,6 +1168,7 @@ export class GameEngine {
             }
         }
 
+        const isFunniest = this.scammersTask === 'funniest';
         const revealedChoices = this.roundChoices.map((choice) => {
             const authors = choice.authorIds
                 .map((aid) => playerById.get(aid))
@@ -1097,7 +1181,8 @@ export class GameEngine {
                 isReal: Boolean(choice.isReal),
                 authors,
                 voters,
-                bluffPointsEach: choice.isReal ? 0 : voters.length * SCAMMERS_POINTS.fooledPlayer
+                bluffPointsEach: choice.isReal ? 0 : voters.length * SCAMMERS_POINTS.fooledPlayer,
+                isTopVoted: false
             };
         });
 
@@ -1106,17 +1191,29 @@ export class GameEngine {
             return b.voters.length - a.voters.length;
         });
 
-        const exactGuessers = this.players
-            .filter((p) => this.exactGuesserIds.has(p.id))
-            .map((p) => ({
-                id: p.id,
-                name: p.name,
-                characterId: p.characterId,
-                guessText: scoreByPlayerId.get(p.id)?.submittedTitle || ''
-            }));
+        if (isFunniest && revealedChoices.length > 0) {
+            const maxVotes = Math.max(0, ...revealedChoices.map((c) => c.voters.length));
+            if (maxVotes > 0) {
+                for (const c of revealedChoices) {
+                    c.isTopVoted = c.voters.length === maxVotes;
+                }
+            }
+        }
+
+        const exactGuessers = isFunniest
+            ? []
+            : this.players
+                .filter((p) => this.exactGuesserIds.has(p.id))
+                .map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    characterId: p.characterId,
+                    guessText: scoreByPlayerId.get(p.id)?.submittedTitle || ''
+                }));
 
         this.lastRoundSummary = {
             gameMode: 'scammers_titles',
+            scammersTask: this.scammersTask,
             roundNumber: this.currentRound,
             totalRounds: this.matchRounds,
             listing: listing ? { ...listing } : null,
@@ -1193,8 +1290,10 @@ export class GameEngine {
     }
 
     _computeScammersHighlights() {
+        const isFunniest = this.scammersTask === 'funniest';
         let bestBluff = null;
         let sharpestGuesser = null;
+        let crowdFavorite = null;
 
         for (const player of this.players) {
             let exactCount = 0;
@@ -1233,8 +1332,24 @@ export class GameEngine {
                 }
             }
 
+            if (isFunniest && totalFooled > 0) {
+                const candidate = {
+                    playerName: player.name,
+                    characterId: player.characterId,
+                    totalVotes: totalFooled,
+                    totalPoints: player.totalPoints
+                };
+                if (
+                    !crowdFavorite
+                    || candidate.totalVotes > crowdFavorite.totalVotes
+                    || (candidate.totalVotes === crowdFavorite.totalVotes && candidate.totalPoints > crowdFavorite.totalPoints)
+                ) {
+                    crowdFavorite = candidate;
+                }
+            }
+
             const correctTotal = exactCount + voteCorrectCount;
-            if (correctTotal > 0) {
+            if (!isFunniest && correctTotal > 0) {
                 const candidate = {
                     playerName: player.name,
                     characterId: player.characterId,
@@ -1256,7 +1371,13 @@ export class GameEngine {
             }
         }
 
-        return { gameMode: 'scammers_titles', bestBluff, sharpestGuesser };
+        return {
+            gameMode: 'scammers_titles',
+            scammersTask: this.scammersTask,
+            bestBluff,
+            sharpestGuesser,
+            crowdFavorite
+        };
     }
 
     _computePointProgress() {
@@ -1442,6 +1563,7 @@ export class GameEngine {
             code: meta.code || null,
             mode: meta.mode || null,
             gameMode: this.gameMode,
+            scammersTask: this.scammersTask,
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
@@ -1449,6 +1571,7 @@ export class GameEngine {
             selectedRoundCount: this.totalRounds,
             scoringMode: this.scoringMode,
             closestBonus: this.closestBonus,
+            phaseDurationsSec: { ...this.phaseDurationsSec },
             selectedCategories: [...this.selectedCategories],
             priceRange: this.getEffectivePriceRange(),
             availableListingCount: this.getAvailableListingCount(),
@@ -1488,12 +1611,14 @@ export class GameEngine {
             code: meta.code || null,
             mode: meta.mode || null,
             gameMode: this.gameMode,
+            scammersTask: this.scammersTask,
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
             totalRounds: effectiveTotal,
             scoringMode: this.scoringMode,
             closestBonus: this.closestBonus,
+            phaseDurationsSec: { ...this.phaseDurationsSec },
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),
             phaseDurationMs: this.phaseDurationMs,

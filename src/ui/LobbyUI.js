@@ -1,6 +1,11 @@
 import './lobby.css';
 import './quiplash.css';
-import { ALLOWED_ROUND_COUNTS } from '../game/GameEngine';
+import {
+    ALLOWED_ROUND_COUNTS,
+    MAX_PHASE_DURATION_SEC,
+    MIN_PHASE_DURATION_SEC,
+    PHASE_DURATIONS_SEC
+} from '../game/GameEngine';
 import {
     CLOSEST_BONUS_POINTS,
     DEFAULT_SCORING_MODE,
@@ -9,8 +14,11 @@ import {
 } from '../game/scoring';
 import {
     DEFAULT_GAME_MODE,
+    DEFAULT_SCAMMERS_TASK,
     GAME_MODES,
-    getGameModeMeta
+    SCAMMERS_TASKS,
+    getGameModeMeta,
+    getScammersTaskMeta
 } from '../game/scammersTitles';
 import { ALL_CATEGORIES, GLOBAL_PRICE_BOUNDS, LISTINGS_LAST_UPDATED } from '../data/toriListings.js';
 import { createQuiplashAvatarElement } from '../data/characters';
@@ -26,6 +34,57 @@ import {
 
 const STORAGE_NAME_KEY = 'toripeli-player-name';
 const PRICE_SLIDER_STEPS = 1000;
+
+const TIMER_ROWS_BY_MODE = {
+    price: [
+        { key: 'part1', label: 'Part 1 • Title' },
+        { key: 'part2', label: 'Part 2 • Image' },
+        { key: 'part3', label: 'Part 3 • Description' }
+    ],
+    scammers_titles: [
+        { key: 'write', label: 'Part 1 • Write Title' },
+        { key: 'vote', label: 'Part 2 • Vote' }
+    ]
+};
+
+function renderTimerRowHtml (row)
+{
+    const def = PHASE_DURATIONS_SEC[row.key] || 20;
+    return `
+        <div class="tori-timer-row">
+            <span class="tori-timer-row-label">${row.label}</span>
+            <div class="tori-timer-stepper">
+                <button
+                    type="button"
+                    class="tori-timer-step-btn"
+                    data-timer-step="-5"
+                    data-timer-key="${row.key}"
+                    aria-label="Decrease ${row.label} by 5 seconds"
+                >−5</button>
+                <div class="tori-timer-input-wrap">
+                    <input
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        maxlength="3"
+                        class="tori-timer-input"
+                        data-timer-input="${row.key}"
+                        value="${def}"
+                        aria-label="${row.label} duration in seconds"
+                    />
+                    <span class="tori-timer-unit">s</span>
+                </div>
+                <button
+                    type="button"
+                    class="tori-timer-step-btn"
+                    data-timer-step="5"
+                    data-timer-key="${row.key}"
+                    aria-label="Increase ${row.label} by 5 seconds"
+                >+5</button>
+            </div>
+        </div>
+    `;
+}
 
 function formatEuro (value)
 {
@@ -95,6 +154,13 @@ export class LobbyUI
             boundsMin: GLOBAL_PRICE_BOUNDS.min,
             boundsMax: GLOBAL_PRICE_BOUNDS.max,
             isCustom: false
+        };
+        this._lastPhaseDurationsSec = {
+            part1: PHASE_DURATIONS_SEC.part1,
+            part2: PHASE_DURATIONS_SEC.part2,
+            part3: PHASE_DURATIONS_SEC.part3,
+            write: PHASE_DURATIONS_SEC.write,
+            vote: PHASE_DURATIONS_SEC.vote
         };
 
         this._renderShell();
@@ -368,6 +434,24 @@ export class LobbyUI
                                 </div>
                             </div>
 
+                            <!-- Host-only Scammers' Titles Task Selector (collapsible) -->
+                            <div class="tori-categories-box tori-task-box is-hidden" style="margin-top: 10px;" data-el="hostScammersTaskBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="scammersTaskCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">Task (<span data-el="scammersTaskSummaryText">${getScammersTaskMeta(DEFAULT_SCAMMERS_TASK).label}</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="scammersTaskChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="scammersTaskPanel">
+                                    <div class="tori-mode-grid" style="margin-top: 10px;" data-el="scammersTaskButtons">
+                                        ${SCAMMERS_TASKS.map((t) => `
+                                            <button type="button" class="tori-round-pill tori-mode-pill" data-scammers-task="${t.id}">
+                                                ${t.label}
+                                            </button>
+                                        `).join('')}
+                                    </div>
+                                    <p class="tori-scoring-desc" data-el="scammersTaskDesc">${getScammersTaskMeta(DEFAULT_SCAMMERS_TASK).description}</p>
+                                </div>
+                            </div>
+
                             <!-- Host-only Scoring Mode & Closest Bonus -->
                             <div class="tori-categories-box tori-scoring-box is-hidden" style="margin-top: 10px;" data-el="hostScoringBox">
                                 <button type="button" class="tori-cat-toggle-head" data-el="scoringCollapseBtn" aria-expanded="false">
@@ -399,6 +483,26 @@ export class LobbyUI
                                             <span class="tori-switch-thumb"></span>
                                         </span>
                                     </button>
+                                </div>
+                            </div>
+
+                            <!-- Host-only Round Timers (both modes, collapsible) -->
+                            <div class="tori-categories-box tori-timers-box is-hidden" style="margin-top: 10px;" data-el="hostTimersBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="timersCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">Round timers (<span data-el="timersSummaryText">${PHASE_DURATIONS_SEC.part1}s / ${PHASE_DURATIONS_SEC.part2}s / ${PHASE_DURATIONS_SEC.part3}s</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="timersChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="timersPanel">
+                                    <div class="tori-timers-list" data-el="timerGroupPrice">
+                                        ${TIMER_ROWS_BY_MODE.price.map((row) => renderTimerRowHtml(row)).join('')}
+                                    </div>
+                                    <div class="tori-timers-list is-hidden" data-el="timerGroupScammers">
+                                        ${TIMER_ROWS_BY_MODE.scammers_titles.map((row) => renderTimerRowHtml(row)).join('')}
+                                    </div>
+                                    <div class="tori-cat-footer tori-timers-footer">
+                                        <span class="tori-timers-range-hint">${MIN_PHASE_DURATION_SEC}s – ${MAX_PHASE_DURATION_SEC}s</span>
+                                        <button type="button" class="tori-cat-all-btn" data-el="timersResetBtn">Reset</button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -627,6 +731,13 @@ export class LobbyUI
             hostModeBox: q('[data-el="hostModeBox"]'),
             gameModeButtons: Array.from(this.root.querySelectorAll('[data-game-mode]')),
             gameModeDesc: q('[data-el="gameModeDesc"]'),
+            hostScammersTaskBox: q('[data-el="hostScammersTaskBox"]'),
+            scammersTaskCollapseBtn: q('[data-el="scammersTaskCollapseBtn"]'),
+            scammersTaskSummaryText: q('[data-el="scammersTaskSummaryText"]'),
+            scammersTaskChevron: q('[data-el="scammersTaskChevron"]'),
+            scammersTaskPanel: q('[data-el="scammersTaskPanel"]'),
+            scammersTaskButtons: Array.from(this.root.querySelectorAll('[data-scammers-task]')),
+            scammersTaskDesc: q('[data-el="scammersTaskDesc"]'),
             hostRoundsBox: q('[data-el="hostRoundsBox"]'),
             roundsButtons: Array.from(this.root.querySelectorAll('[data-round-count]')),
             hostScoringBox: q('[data-el="hostScoringBox"]'),
@@ -637,6 +748,16 @@ export class LobbyUI
             scoringButtons: Array.from(this.root.querySelectorAll('[data-scoring-mode]')),
             scoringModeDesc: q('[data-el="scoringModeDesc"]'),
             closestBonusBtn: q('[data-el="closestBonusBtn"]'),
+            hostTimersBox: q('[data-el="hostTimersBox"]'),
+            timersCollapseBtn: q('[data-el="timersCollapseBtn"]'),
+            timersSummaryText: q('[data-el="timersSummaryText"]'),
+            timersChevron: q('[data-el="timersChevron"]'),
+            timersPanel: q('[data-el="timersPanel"]'),
+            timerGroupPrice: q('[data-el="timerGroupPrice"]'),
+            timerGroupScammers: q('[data-el="timerGroupScammers"]'),
+            timerStepButtons: Array.from(this.root.querySelectorAll('[data-timer-step]')),
+            timerInputs: Array.from(this.root.querySelectorAll('[data-timer-input]')),
+            timersResetBtn: q('[data-el="timersResetBtn"]'),
             hostCategoriesBox: q('[data-el="hostCategoriesBox"]'),
             catCollapseBtn: q('[data-el="catCollapseBtn"]'),
             catCountText: q('[data-el="catCountText"]'),
@@ -768,6 +889,23 @@ export class LobbyUI
             });
         }
 
+        this.els.scammersTaskCollapseBtn.addEventListener('click', () =>
+        {
+            const isOpen = !this.els.scammersTaskPanel.classList.contains('is-hidden');
+            this.els.scammersTaskPanel.classList.toggle('is-hidden', isOpen);
+            this.els.scammersTaskCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.scammersTaskChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        for (const btn of this.els.scammersTaskButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const task = btn.getAttribute('data-scammers-task');
+                this.roomManager.setScammersTask(task);
+            });
+        }
+
         for (const btn of this.els.roundsButtons)
         {
             btn.addEventListener('click', () =>
@@ -797,6 +935,80 @@ export class LobbyUI
         this.els.closestBonusBtn.addEventListener('click', () =>
         {
             this.roomManager.toggleClosestBonus();
+        });
+
+        this.els.timersCollapseBtn.addEventListener('click', () =>
+        {
+            const isOpen = !this.els.timersPanel.classList.contains('is-hidden');
+            this.els.timersPanel.classList.toggle('is-hidden', isOpen);
+            this.els.timersCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.timersChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        for (const btn of this.els.timerStepButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const key = btn.getAttribute('data-timer-key');
+                const delta = Number(btn.getAttribute('data-timer-step'));
+                const current = this._lastPhaseDurationsSec[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
+                const next = Math.max(MIN_PHASE_DURATION_SEC, Math.min(MAX_PHASE_DURATION_SEC, current + delta));
+                this.roomManager.setPhaseDuration(key, next);
+            });
+        }
+
+        for (const inputEl of this.els.timerInputs)
+        {
+            const key = inputEl.getAttribute('data-timer-input');
+
+            inputEl.addEventListener('input', () =>
+            {
+                const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 3);
+                if (inputEl.value !== digitsOnly)
+                {
+                    inputEl.value = digitsOnly;
+                }
+                if (digitsOnly === '')
+                {
+                    return;
+                }
+                const parsed = Number.parseInt(digitsOnly, 10);
+                if (Number.isFinite(parsed) && parsed >= MIN_PHASE_DURATION_SEC && parsed <= MAX_PHASE_DURATION_SEC)
+                {
+                    this.roomManager.setPhaseDuration(key, parsed);
+                }
+            });
+
+            inputEl.addEventListener('blur', () =>
+            {
+                const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 3);
+                const fallback = this._lastPhaseDurationsSec[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
+                if (digitsOnly === '')
+                {
+                    inputEl.value = String(fallback);
+                    return;
+                }
+                const parsed = Number.parseInt(digitsOnly, 10);
+                const clamped = Number.isFinite(parsed)
+                    ? Math.max(MIN_PHASE_DURATION_SEC, Math.min(MAX_PHASE_DURATION_SEC, parsed))
+                    : fallback;
+                inputEl.value = String(clamped);
+                this.roomManager.setPhaseDuration(key, clamped);
+            });
+
+            inputEl.addEventListener('keydown', (event) =>
+            {
+                if (event.key === 'Enter')
+                {
+                    event.preventDefault();
+                    inputEl.blur();
+                }
+            });
+        }
+
+        this.els.timersResetBtn.addEventListener('click', () =>
+        {
+            this.roomManager.resetPhaseDurations();
         });
 
         this.els.catCollapseBtn.addEventListener('click', () =>
@@ -1336,12 +1548,18 @@ export class LobbyUI
         const activeGameMode = state.gameMode || DEFAULT_GAME_MODE;
         const activeGameModeMeta = getGameModeMeta(activeGameMode);
         const isScammersMode = activeGameMode === 'scammers_titles';
+        const activeScammersTask = state.scammersTask || DEFAULT_SCAMMERS_TASK;
+        const activeScammersTaskMeta = getScammersTaskMeta(activeScammersTask);
 
-        this.els.bannerSubtitle.textContent = activeGameModeMeta.description;
+        this.els.bannerSubtitle.textContent = isScammersMode
+            ? activeScammersTaskMeta.description
+            : activeGameModeMeta.description;
         this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
         this.els.hostModeBox.classList.toggle('is-hidden', !isHost);
+        this.els.hostScammersTaskBox.classList.toggle('is-hidden', !isHost || !isScammersMode);
         this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
         this.els.hostScoringBox.classList.toggle('is-hidden', !isHost || isScammersMode);
+        this.els.hostTimersBox.classList.toggle('is-hidden', !isHost);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
         this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost || isScammersMode);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
@@ -1351,7 +1569,7 @@ export class LobbyUI
         const bonusOn = Boolean(state.closestBonus);
         const bonusSuffix = bonusOn ? ` • +${CLOSEST_BONUS_POINTS} Closest Bonus` : '';
         this.els.guestRoundsValue.textContent = isScammersMode
-            ? `${activeGameModeMeta.label} • ${state.totalRounds} rounds`
+            ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
             : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
 
         if (isHost)
@@ -1363,17 +1581,16 @@ export class LobbyUI
             }
             this.els.gameModeDesc.textContent = activeGameModeMeta.description;
 
-            const selectedRounds = state.selectedRoundCount || state.totalRounds;
-            for (const btn of this.els.gameModeButtons)
-        {
-            btn.addEventListener('click', () =>
+            for (const btn of this.els.scammersTaskButtons)
             {
-                const mode = btn.getAttribute('data-game-mode');
-                this.roomManager.setGameMode(mode);
-            });
-        }
+                const task = btn.getAttribute('data-scammers-task');
+                btn.classList.toggle('is-active', task === activeScammersTask);
+            }
+            this.els.scammersTaskSummaryText.textContent = activeScammersTaskMeta.label;
+            this.els.scammersTaskDesc.textContent = activeScammersTaskMeta.description;
 
-        for (const btn of this.els.roundsButtons)
+            const selectedRounds = state.selectedRoundCount || state.totalRounds;
+            for (const btn of this.els.roundsButtons)
             {
                 const n = Number(btn.getAttribute('data-round-count'));
                 btn.classList.toggle('is-active', n === selectedRounds);
@@ -1390,6 +1607,36 @@ export class LobbyUI
             this.els.scoringModeDesc.textContent = activeScoringMeta.description;
             this.els.closestBonusBtn.classList.toggle('is-active', bonusOn);
             this.els.closestBonusBtn.setAttribute('aria-checked', String(bonusOn));
+
+            const durations = {
+                ...PHASE_DURATIONS_SEC,
+                ...(state.phaseDurationsSec || {})
+            };
+            this._lastPhaseDurationsSec = durations;
+
+            this.els.timerGroupPrice.classList.toggle('is-hidden', isScammersMode);
+            this.els.timerGroupScammers.classList.toggle('is-hidden', !isScammersMode);
+            this.els.timersSummaryText.textContent = isScammersMode
+                ? `${durations.write}s / ${durations.vote}s`
+                : `${durations.part1}s / ${durations.part2}s / ${durations.part3}s`;
+
+            for (const inputEl of this.els.timerInputs)
+            {
+                const key = inputEl.getAttribute('data-timer-input');
+                if (document.activeElement !== inputEl)
+                {
+                    inputEl.value = String(durations[key] ?? PHASE_DURATIONS_SEC[key] ?? 20);
+                }
+            }
+            for (const btn of this.els.timerStepButtons)
+            {
+                const key = btn.getAttribute('data-timer-key');
+                const delta = Number(btn.getAttribute('data-timer-step'));
+                const val = durations[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
+                btn.disabled = delta < 0
+                    ? val <= MIN_PHASE_DURATION_SEC
+                    : val >= MAX_PHASE_DURATION_SEC;
+            }
 
             const selectedCats = new Set(state.selectedCategories || ALL_CATEGORIES);
             this.els.catCountText.textContent = `${selectedCats.size}/${ALL_CATEGORIES.length}`;
