@@ -58,6 +58,7 @@ function createEmptyRoundGuesses() {
         titleText: '',
         titleSubmitted: false,
         usedSafetyQuip: false,
+        safetyQuipIndex: null,
         draftTitle: '',
         isExactPart1: false,
         voteChoiceId: null,
@@ -139,6 +140,7 @@ export class GameEngine {
         this.players = []; // Host is NEVER included in this array
         this.roundChoices = []; // Scammers' Titles Part 2 choices
         this.exactGuesserIds = new Set(); // Scammers' Titles Part 1 exact guessers
+        this.safetyQuipCount = 0; // Per-round SafetyQuip sequence counter
         this.lastRoundSummary = null;
 
         this.phaseDurationMs = 0;
@@ -511,6 +513,7 @@ export class GameEngine {
         this.currentRound = 1;
         this.roundChoices = [];
         this.exactGuesserIds = new Set();
+        this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
         this.paused = false;
 
@@ -528,6 +531,7 @@ export class GameEngine {
         this.paused = false;
         this.roundChoices = [];
         this.exactGuesserIds = new Set();
+        this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
         this.listings = [];
         this.players = this.players
@@ -581,6 +585,7 @@ export class GameEngine {
         this.currentRound += 1;
         this.roundChoices = [];
         this.exactGuesserIds = new Set();
+        this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
         for (const player of this.players) {
             player.currentRound = createEmptyRoundGuesses();
@@ -752,8 +757,19 @@ export class GameEngine {
             return false;
         }
 
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player) {
+            return false;
+        }
+
+        // Reuse the player's already-assigned SafetyQuip slot if they click it again in the same round
+        if (player.currentRound.safetyQuipIndex === null) {
+            player.currentRound.safetyQuipIndex = this.safetyQuipCount;
+            this.safetyQuipCount += 1;
+        }
+
         const listing = this.getCurrentListing();
-        const text = extractSafetyQuipTitle(listing);
+        const text = extractSafetyQuipTitle(listing, player.currentRound.safetyQuipIndex);
         if (!text) {
             return false;
         }

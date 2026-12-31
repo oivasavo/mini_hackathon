@@ -16,6 +16,9 @@ class SoundFXManager
         this._bgmActive = false;
         this._bgmWanted = false;
         this._bgmStep = 0;
+        this._wantedTrack = 'none'; // 'none' | 'lobby' | 'game' | 'victory'
+        this._activeTrack = 'none';
+        this._gameStep = 0;
         this._noiseBuffer = null;
 
         if (typeof window !== 'undefined')
@@ -27,15 +30,12 @@ class SoundFXManager
                 {
                     this.ctx.resume().then(() =>
                     {
-                        if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
-                        {
-                            this._beginBgmLoop();
-                        }
+                        this._resumeWantedTrack();
                     }).catch(() => {});
                 }
-                else if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
+                else
                 {
-                    this._beginBgmLoop();
+                    this._resumeWantedTrack();
                 }
             };
             window.addEventListener('pointerdown', unlock, { passive: true });
@@ -93,14 +93,34 @@ class SoundFXManager
         this.muted = !this.muted;
         if (this.muted)
         {
-            this.stopVictoryMusic();
+            this._haltVictoryTimer();
             this._haltBgmTimer();
         }
-        else if (this._bgmWanted && !this._victoryActive)
+        else
         {
-            this.startBackgroundMusic();
+            this._resumeWantedTrack();
         }
         return this.muted;
+    }
+
+    _resumeWantedTrack ()
+    {
+        if (this.muted || this._wantedTrack === 'none')
+        {
+            return;
+        }
+        if (this._wantedTrack === 'victory' && !this._victoryActive)
+        {
+            this.startVictoryMusic();
+        }
+        else if (this._wantedTrack === 'lobby' && this._activeTrack !== 'lobby')
+        {
+            this.startLobbyMusic();
+        }
+        else if (this._wantedTrack === 'game' && this._activeTrack !== 'game')
+        {
+            this.startGameMusic();
+        }
     }
 
     _playBgmTone ({ freq, endFreq = null, duration = 0.14, type = 'triangle', gain = 0.12, delay = 0, attack = 0.008 })
@@ -183,16 +203,20 @@ class SoundFXManager
     }
 
     /**
-     * Bouncy, jazzy Quiplash-style game-show background groove.
-     * Plays on host & lobby screens; stops automatically on victory scoreboard or mute.
+     * Bouncy, jazzy Quiplash-style waiting room background groove.
      */
-    startBackgroundMusic ()
+    startLobbyMusic ()
     {
+        this._wantedTrack = 'lobby';
         this._bgmWanted = true;
-        if (this.muted || this._victoryActive || this._bgmActive)
+        this._haltVictoryTimer();
+
+        if (this.muted || this._activeTrack === 'lobby')
         {
             return;
         }
+
+        this._haltBgmTimer();
 
         const ctx = this._ensureContext();
         if (!ctx)
@@ -204,7 +228,7 @@ class SoundFXManager
         {
             ctx.resume().then(() =>
             {
-                if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
+                if (this._wantedTrack === 'lobby' && !this.muted && this._activeTrack !== 'lobby')
                 {
                     this._beginBgmLoop();
                 }
@@ -215,13 +239,20 @@ class SoundFXManager
         this._beginBgmLoop();
     }
 
+    /** Alias kept for compatibility — plays waiting room lobby groove */
+    startBackgroundMusic ()
+    {
+        this.startLobbyMusic();
+    }
+
     _beginBgmLoop ()
     {
-        if (this._bgmActive || this.muted || this._victoryActive || !this._bgmWanted)
+        if (this._activeTrack === 'lobby' || this.muted || this._wantedTrack !== 'lobby')
         {
             return;
         }
         this._bgmActive = true;
+        this._activeTrack = 'lobby';
 
         // 32-step funky game-show groove (8th-note steps at ~118 BPM, slight swing feel)
         // Progression: Cmaj7 (8) -> Am7 (8) -> Dm7 (8) -> G9 (8)
@@ -258,7 +289,7 @@ class SoundFXManager
 
         const tickStep = () =>
         {
-            if (!this._bgmActive || this.muted || this._victoryActive)
+            if (this._activeTrack !== 'lobby' || this.muted || this._victoryActive)
             {
                 this._haltBgmTimer();
                 return;
@@ -336,9 +367,299 @@ class SoundFXManager
         tickStep();
     }
 
+    /**
+     * Synthesizes a bowed orchestral string voice (detuned dual sawtooth + subtle vibrato
+     * through a resonant lowpass filter) for the Sibelius-inspired gameplay score.
+     */
+    _playBowedString ({
+        freq,
+        duration = 0.55,
+        gain = 0.09,
+        attack = 0.06,
+        cutoff = 1600,
+        q = 1.6,
+        detuneCents = 6,
+        vibratoRate = 5.4,
+        vibratoDepth = 4.2,
+        delay = 0
+    })
+    {
+        if (this.muted || this._activeTrack !== 'game')
+        {
+            return;
+        }
+        const ctx = this._ensureContext();
+        if (!ctx || ctx.state !== 'running')
+        {
+            return;
+        }
+
+        const now = ctx.currentTime + delay;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const amp = ctx.createGain();
+
+        osc1.type = 'sawtooth';
+        osc2.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq, now);
+        osc1.detune.setValueAtTime(-detuneCents, now);
+        osc2.detune.setValueAtTime(detuneCents, now);
+
+        let lfo = null;
+        if (vibratoDepth > 0 && duration >= 0.28)
+        {
+            lfo = ctx.createOscillator();
+            const lfoGain = ctx.createGain();
+            lfo.type = 'sine';
+            lfo.frequency.setValueAtTime(vibratoRate, now);
+            lfoGain.gain.setValueAtTime(vibratoDepth, now);
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc1.frequency);
+            lfoGain.connect(osc2.frequency);
+            lfo.start(now);
+            lfo.stop(now + duration + 0.04);
+        }
+
+        filter.type = 'lowpass';
+        filter.Q.setValueAtTime(q, now);
+        filter.frequency.setValueAtTime(Math.max(180, cutoff * 0.72), now);
+        filter.frequency.linearRampToValueAtTime(cutoff, now + Math.min(attack * 1.4, duration * 0.45));
+        filter.frequency.exponentialRampToValueAtTime(Math.max(160, cutoff * 0.58), now + duration);
+
+        amp.gain.setValueAtTime(0.0001, now);
+        amp.gain.linearRampToValueAtTime(gain, now + Math.min(attack, duration * 0.45));
+        amp.gain.setValueAtTime(gain * 0.88, now + Math.max(attack, duration * 0.68));
+        amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(amp);
+        amp.connect(this.bgmBus || this.master || ctx.destination);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + duration + 0.04);
+        osc2.stop(now + duration + 0.04);
+    }
+
+    /**
+     * Intense, anxiety-inducing Nordic orchestral string tension in the style of Sibelius.
+     * Features brooding D-minor cello pedals, restless semitone tremolo ostinatos,
+     * dissonant viola friction, aching high violin surges, and tense timpani pulses.
+     */
+    startGameMusic ()
+    {
+        this._wantedTrack = 'game';
+        this._bgmWanted = true;
+        this._haltVictoryTimer();
+
+        if (this.muted || this._activeTrack === 'game')
+        {
+            return;
+        }
+
+        this._haltBgmTimer();
+
+        const ctx = this._ensureContext();
+        if (!ctx)
+        {
+            return;
+        }
+
+        if (ctx.state === 'suspended')
+        {
+            ctx.resume().then(() =>
+            {
+                if (this._wantedTrack === 'game' && !this.muted && this._activeTrack !== 'game')
+                {
+                    this._beginGameStringLoop();
+                }
+            }).catch(() => {});
+            return;
+        }
+
+        this._beginGameStringLoop();
+    }
+
+    _beginGameStringLoop ()
+    {
+        if (this._activeTrack === 'game' || this.muted || this._wantedTrack !== 'game')
+        {
+            return;
+        }
+        this._bgmActive = true;
+        this._activeTrack = 'game';
+
+        // 64-step restless Sibelian ostinato (16th-note pulse at ~114 BPM = 132ms/step)
+        // Dark D harmonic/Phrygian-inflected minor tension building toward a high climax
+        const ostinato = [
+            // Phrase 1 (0..15): icy D-minor / Eb half-step shiver
+            293.66, 311.13, 293.66, 277.18, 293.66, 349.23, 329.63, 293.66,
+            293.66, 311.13, 349.23, 329.63, 293.66, 277.18, 220.00, 277.18,
+            // Phrase 2 (16..31): climbing into Bb / G-minor angst
+            293.66, 349.23, 392.00, 349.23, 392.00, 415.30, 392.00, 349.23,
+            329.63, 349.23, 392.00, 440.00, 466.16, 440.00, 392.00, 349.23,
+            // Phrase 3 (32..47): dark diminished/tritone agitation
+            329.63, 349.23, 329.63, 311.13, 329.63, 392.00, 369.99, 329.63,
+            349.23, 392.00, 440.00, 466.16, 523.25, 466.16, 440.00, 415.30,
+            // Phrase 4 (48..63): frantic Sibelian surge & breathless drop back to D
+            440.00, 466.16, 523.25, 554.37, 587.33, 554.37, 523.25, 466.16,
+            440.00, 415.30, 392.00, 349.23, 329.63, 311.13, 277.18, 293.66
+        ];
+
+        // Brooding low cello/contrabass pedal notes triggered every 8 steps
+        const celloPedal = {
+            0: 73.42,   // D2
+            8: 73.42,   // D2
+            16: 58.27,  // Bb1
+            24: 65.41,  // C2
+            32: 73.42,  // D2
+            40: 69.30,  // C#2 (piercing dissonance against D!)
+            48: 55.00,  // A1 (dominant tension)
+            56: 55.00   // A1
+        };
+
+        // Tense dissonant viola inner-voice chords (minor seconds & tritones) every 8 steps
+        const violaChords = {
+            0: [146.83, 174.61],        // D3 + F3
+            8: [146.83, 155.56],        // D3 + Eb3 (raw semitone rub)
+            16: [174.61, 233.08],       // F3 + Bb3
+            24: [164.81, 233.08],       // E3 + Bb3 (tritone anxiety)
+            32: [146.83, 207.65],       // D3 + Ab3 (tritone)
+            40: [138.59, 220.00],       // C#3 + A3
+            48: [164.81, 220.00, 233.08], // E3 + A3 + Bb3 (tight cluster)
+            56: [138.59, 164.81, 220.00]  // C#3 + E3 + A3 (A7 tension)
+        };
+
+        // Soaring, mournful high violin motif (sparse sustained cries)
+        const violinSolo = {
+            4:  { freq: 440.00, dur: 0.95 }, // A4
+            12: { freq: 466.16, dur: 0.65 }, // Bb4 (aching semitone)
+            16: { freq: 440.00, dur: 0.85 }, // A4
+            22: { freq: 587.33, dur: 0.90 }, // D5 (Nordic leap)
+            28: { freq: 554.37, dur: 0.70 }, // C#5
+            32: { freq: 587.33, dur: 0.95 }, // D5
+            40: { freq: 698.46, dur: 0.95 }, // F5 (piercing peak)
+            46: { freq: 659.25, dur: 0.60 }, // E5
+            48: { freq: 698.46, dur: 0.75 }, // F5
+            52: { freq: 622.25, dur: 0.70 }, // Eb5
+            56: { freq: 587.33, dur: 0.75 }, // D5
+            60: { freq: 554.37, dur: 0.65 }  // C#5 -> resolves to D
+        };
+
+        const tickGameStep = () =>
+        {
+            if (this._activeTrack !== 'game' || this.muted || this._victoryActive)
+            {
+                this._haltBgmTimer();
+                return;
+            }
+
+            const step = this._gameStep % 64;
+            this._gameStep += 1;
+
+            // Tension ramps gently across the 64-step cycle (0.0 -> 1.0)
+            const tension = step / 63;
+
+            // 1. Deep cello / contrabass Nordic pedal drone
+            const pedalFreq = celloPedal[step];
+            if (pedalFreq)
+            {
+                this._playBowedString({
+                    freq: pedalFreq,
+                    duration: 1.25,
+                    gain: 0.145 + (tension * 0.03),
+                    attack: 0.14,
+                    cutoff: 420 + (tension * 180),
+                    q: 1.8,
+                    detuneCents: 5,
+                    vibratoDepth: 0
+                });
+            }
+
+            // 2. Brooding dissonant viola inner voices
+            const viola = violaChords[step];
+            if (viola)
+            {
+                for (const vf of viola)
+                {
+                    this._playBowedString({
+                        freq: vf,
+                        duration: 1.15,
+                        gain: 0.055 + (tension * 0.02),
+                        attack: 0.12,
+                        cutoff: 900 + (tension * 450),
+                        q: 1.5,
+                        detuneCents: 7,
+                        vibratoRate: 4.8,
+                        vibratoDepth: 2.2
+                    });
+                }
+            }
+
+            // 3. Agitated 16th-note tremolo string ostinato
+            const ostFreq = ostinato[step];
+            if (ostFreq)
+            {
+                const accent = (step % 4 === 0) ? 1.25 : ((step % 2 === 0) ? 1.0 : 0.78);
+                this._playBowedString({
+                    freq: ostFreq,
+                    duration: 0.16,
+                    gain: (0.052 + tension * 0.026) * accent,
+                    attack: 0.014,
+                    cutoff: 1250 + (tension * 950),
+                    q: 2.1,
+                    detuneCents: 5,
+                    vibratoDepth: 0
+                });
+            }
+
+            // 4. Piercing high Sibelian violin melody
+            const solo = violinSolo[step];
+            if (solo)
+            {
+                this._playBowedString({
+                    freq: solo.freq,
+                    duration: solo.dur,
+                    gain: 0.088 + (tension * 0.035),
+                    attack: 0.09,
+                    cutoff: 2100 + (tension * 900),
+                    q: 1.8,
+                    detuneCents: 7,
+                    vibratoRate: 5.8,
+                    vibratoDepth: 5.2
+                });
+            }
+
+            // 5. Tense orchestral timpani heartbeat on ominous accents
+            if (step % 8 === 0 || (step >= 32 && step % 8 === 6) || (step >= 48 && step % 4 === 2))
+            {
+                const isStrong = step % 8 === 0;
+                this._playBgmTone({
+                    freq: isStrong ? 92 : 76,
+                    endFreq: isStrong ? 48 : 42,
+                    duration: isStrong ? 0.24 : 0.16,
+                    type: 'sine',
+                    gain: (isStrong ? 0.17 : 0.11) + (tension * 0.04),
+                    attack: 0.006
+                });
+            }
+
+            this._bgmTimer = setTimeout(tickGameStep, 132);
+        };
+
+        tickGameStep();
+    }
+
     _haltBgmTimer ()
     {
         this._bgmActive = false;
+        if (this._activeTrack === 'lobby' || this._activeTrack === 'game')
+        {
+            this._activeTrack = 'none';
+        }
         if (this._bgmTimer)
         {
             clearTimeout(this._bgmTimer);
@@ -348,8 +669,32 @@ class SoundFXManager
 
     stopBackgroundMusic ()
     {
+        if (this._wantedTrack === 'lobby' || this._wantedTrack === 'game')
+        {
+            this._wantedTrack = 'none';
+        }
         this._bgmWanted = false;
         this._haltBgmTimer();
+    }
+
+    stopGameMusic ()
+    {
+        if (this._wantedTrack === 'game')
+        {
+            this._wantedTrack = 'none';
+        }
+        if (this._activeTrack === 'game')
+        {
+            this._haltBgmTimer();
+        }
+    }
+
+    stopAllMusic ()
+    {
+        this._wantedTrack = 'none';
+        this._bgmWanted = false;
+        this._haltBgmTimer();
+        this._haltVictoryTimer();
     }
 
     _playTone ({ freq, endFreq = null, duration = 0.12, type = 'triangle', gain = 0.14, delay = 0 })
@@ -442,12 +787,15 @@ class SoundFXManager
     /** Upbeat game-show victory fanfare + looping celebratory melody on final screen */
     startVictoryMusic ()
     {
-        this.stopBackgroundMusic();
+        this._wantedTrack = 'victory';
+        this._bgmWanted = false;
+        this._haltBgmTimer();
         if (this.muted || this._victoryActive)
         {
             return;
         }
         this._victoryActive = true;
+        this._activeTrack = 'victory';
         this._victoryStep = 0;
 
         // Opening fanfare: C5 - E5 - G5 - C6!
@@ -508,15 +856,28 @@ class SoundFXManager
         }, 820);
     }
 
-    stopVictoryMusic ()
+    _haltVictoryTimer ()
     {
         this._victoryActive = false;
+        if (this._activeTrack === 'victory')
+        {
+            this._activeTrack = 'none';
+        }
         if (this._victoryTimer)
         {
             clearTimeout(this._victoryTimer);
             clearInterval(this._victoryTimer);
             this._victoryTimer = null;
         }
+    }
+
+    stopVictoryMusic ()
+    {
+        if (this._wantedTrack === 'victory')
+        {
+            this._wantedTrack = 'none';
+        }
+        this._haltVictoryTimer();
     }
 }
 

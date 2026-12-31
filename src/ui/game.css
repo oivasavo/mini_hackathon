@@ -879,7 +879,8 @@
 
 .tori-timer-value.is-urgent {
     background: #991b1b;
-    animation: tori-pulse 0.8s ease-in-out infinite;
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+    animation: tori-urgent-throb 0.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .tori-skip-btn {
@@ -3044,6 +3045,239 @@
 .tori-rank-nudge-btn:disabled {
     opacity: 0.32;
     cursor: default;
+}
+
+/* ========================================================
+   UI Impact Animations (Jackbox / Quiplash Punch & Sheen)
+   ======================================================== */
+@keyframes tori-impact-slam {
+    0% {
+        opacity: 0;
+        transform: scale(1.38) translateY(-10px);
+    }
+    55% {
+        opacity: 1;
+        transform: scale(0.95) translateY(2px);
+    }
+    78% {
+        transform: scale(1.03) translateY(-1px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes tori-impact-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.93) translateY(12px);
+    }
+    65% {
+        opacity: 1;
+        transform: scale(1.015) translateY(-2px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes tori-impact-stamp {
+    0% {
+        opacity: 0;
+        transform: scale(1.16) rotate(-1.5deg);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(0.96) rotate(0.5deg);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0);
+    }
+}
+
+@keyframes tori-impact-price-slam {
+    0% {
+        opacity: 0;
+        transform: scale(1.45) rotate(-3deg);
+        box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.7);
+    }
+    55% {
+        opacity: 1;
+        transform: scale(0.94) rotate(1deg);
+        box-shadow: 0 0 0 18px rgba(22, 163, 74, 0);
+    }
+    80% {
+        transform: scale(1.04) rotate(-0.4deg);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0);
+        box-shadow: 0 10px 24px rgba(21, 128, 61, 0.25);
+    }
+}
+
+@keyframes tori-impact-card-in {
+    0% {
+        opacity: 0;
+        transform: translateY(18px) scale(0.94);
+    }
+    68% {
+        opacity: 1;
+        transform: translateY(-3px) scale(1.015);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes tori-impact-podium-rise {
+    0% {
+        opacity: 0;
+        transform: translateY(36px) scale(0.86);
+    }
+    65% {
+        opacity: 1;
+        transform: translateY(-6px) scale(1.03);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes tori-impact-check-hit {
+    0% {
+        transform: scale(1);
+    }
+    35% {
+        transform: scale(1.06);
+        box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.28);
+    }
+    100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+    }
+}
+
+@keyframes tori-impact-score-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(1.16);
+    }
+    82% {
+        transform: scale(0.96);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes tori-urgent-throb {
+    0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.6);
+    }
+    50% {
+        transform: scale(1.08);
+        box-shadow: 0 0 0 10px rgba(220, 38, 38, 0);
+    }
+}
+
+@keyframes tori-winner-sheen {
+    0% {
+        transform: translateX(-140%) skewX(-20deg);
+    }
+    100% {
+        transform: translateX(260%) skewX(-20deg);
+    }
+}
+
+.tori-anim-slam {
+    animation: tori-impact-slam 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.tori-anim-pop {
+    animation: tori-impact-pop 0.36s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+.tori-anim-stamp {
+    animation: tori-impact-stamp 0.32s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.tori-anim-price-slam {
+    animation: tori-impact-price-slam 0.56s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.tori-anim-card-in {
+    animation: tori-impact-card-in 0.42s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+    animation-delay: calc(var(--stagger-i, 0) * 85ms);
+}
+
+.tori-anim-podium-rise {
+    animation: tori-impact-podium-rise 0.52s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+    animation-delay: calc(var(--stagger-i, 0) * 110ms);
+}
+
+.tori-anim-check-hit {
+    animation: tori-impact-check-hit 0.42s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+.tori-anim-score-pop {
+    animation: tori-impact-score-pop 0.48s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.tori-reveal-card--real,
+.tori-reveal-card--winner,
+.tori-podium-card--1 {
+    position: relative;
+    overflow: hidden;
+}
+
+.tori-reveal-card--real::after,
+.tori-reveal-card--winner::after,
+.tori-podium-card--1::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    pointer-events: none;
+    animation: tori-winner-sheen 1.15s ease-out 0.25s 1 both;
+}
+
+.tori-highlight-panel {
+    animation: tori-impact-card-in 0.48s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+.tori-highlight-panel:nth-child(2) {
+    animation-delay: 140ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tori-anim-slam,
+    .tori-anim-pop,
+    .tori-anim-stamp,
+    .tori-anim-price-slam,
+    .tori-anim-card-in,
+    .tori-anim-podium-rise,
+    .tori-anim-check-hit,
+    .tori-anim-score-pop,
+    .tori-highlight-panel,
+    .tori-timer-value.is-urgent,
+    .tori-reveal-card--real::after,
+    .tori-reveal-card--winner::after,
+    .tori-podium-card--1::after {
+        animation: none !important;
+    }
 }
 
 .tori-scammers-personal-breakdown {

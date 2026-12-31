@@ -23,6 +23,14 @@ function escapeHtml (str)
         .replace(/"/g, '&quot;');
 }
 
+function replayImpactAnimation (el, className)
+{
+    if (!el) return;
+    el.classList.remove(className);
+    void el.offsetWidth;
+    el.classList.add(className);
+}
+
 export class HostGameView
 {
     constructor (mountTarget, roomManager, options = {})
@@ -39,6 +47,8 @@ export class HostGameView
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastAnimatedPhaseKey = null;
+        this._prevGuessedPlayerIds = new Set();
         this._lastGuessedCount = 0;
         this._lastTickSec = null;
         this._rafId = null;
@@ -68,6 +78,8 @@ export class HostGameView
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastAnimatedPhaseKey = null;
+        this._prevGuessedPlayerIds.clear();
         this._lastGuessedCount = 0;
         this._lastTickSec = null;
         soundFX.stopVictoryMusic();
@@ -573,12 +585,11 @@ export class HostGameView
 
         if (state.phase !== 'game_over')
         {
-            soundFX.stopVictoryMusic();
-            soundFX.startBackgroundMusic();
+            soundFX.startGameMusic();
         }
         else
         {
-            soundFX.stopBackgroundMusic();
+            soundFX.startVictoryMusic();
         }
 
         if (phaseChanged)
@@ -695,6 +706,13 @@ export class HostGameView
 
         const isScammers = state.gameMode === 'scammers_titles';
         const isFunniest = isScammers && state.scammersTask === 'funniest';
+        const animPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
+        const isNewVisualPhase = this._lastAnimatedPhaseKey !== animPhaseKey;
+        if (isNewVisualPhase)
+        {
+            this._lastAnimatedPhaseKey = animPhaseKey;
+            this._prevGuessedPlayerIds.clear();
+        }
 
         if (state.phase === 'countdown')
         {
@@ -725,11 +743,21 @@ export class HostGameView
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
             }
+
+            if (isNewVisualPhase)
+            {
+                replayImpactAnimation(this.els.countdownBox, 'tori-anim-slam');
+            }
         }
         else
         {
             this.els.countdownBox.classList.add('is-hidden');
             this.els.activeListingWrap.classList.remove('is-hidden');
+
+            if (isNewVisualPhase)
+            {
+                replayImpactAnimation(this.els.activeListingWrap.querySelector('.tori-listing-card'), 'tori-anim-pop');
+            }
 
             const meta = PHASE_LABELS[state.phase] || PHASE_LABELS.part1;
             if (isFunniest)
@@ -841,7 +869,7 @@ export class HostGameView
                 {
                     this._lastHostVoteChoicesKey = choicesKey;
                     this.els.hostVoteChoicesGrid.innerHTML = voteChoices.map((c, idx) => `
-                        <div class="tori-host-choice-card">
+                        <div class="tori-host-choice-card tori-anim-card-in" style="--stagger-i: ${idx};">
                             <span class="tori-host-choice-num">${idx + 1}</span>
                             <span class="tori-host-choice-text">${escapeHtml(c.text)}</span>
                         </div>
@@ -870,6 +898,17 @@ export class HostGameView
         if (this._lastHostPlayersKey !== listKey)
         {
             this._lastHostPlayersKey = listKey;
+            const newlyGuessed = new Set();
+            for (const p of players)
+            {
+                const isDone = p.hasGuessed || (state.phase === 'vote' && p.isExactPart1);
+                if (isDone && !this._prevGuessedPlayerIds.has(p.id))
+                {
+                    newlyGuessed.add(p.id);
+                    this._prevGuessedPlayerIds.add(p.id);
+                }
+            }
+
             this.els.hostPlayerList.innerHTML = players.map((p) =>
             {
                 const isExactSitOut = state.phase === 'vote' && p.isExactPart1;
@@ -897,9 +936,10 @@ export class HostGameView
                 }
 
                 const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood, size: 'sm' });
+                const hitClass = newlyGuessed.has(p.id) ? 'tori-anim-check-hit' : '';
 
                 return `
-                    <li class="tori-rank-item ${p.hasGuessed || isExactSitOut ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''}">
+                    <li class="tori-rank-item ${p.hasGuessed || isExactSitOut ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''} ${hitClass}">
                         <span class="tori-rank-num">#${p.rank}</span>
                         ${avatarHtml}
                         <div class="tori-rank-info">
@@ -954,6 +994,7 @@ export class HostGameView
             }
             else
             {
+                replayImpactAnimation(this.els.resultPriceBox, 'tori-anim-price-slam');
                 renderRoundGuessGraph(this.els.roundChartContainer, summary);
             }
         }
@@ -1067,7 +1108,7 @@ export class HostGameView
                             : `#${placement}${tieTag} • by ${authorsHtml}`;
 
                         return `
-                            <div class="${cardClass}">
+                            <div class="${cardClass} tori-anim-card-in" style="--stagger-i: ${idx};">
                                 <div class="tori-reveal-card-top">
                                     <div class="tori-reveal-card-badges">
                                         <span class="${badgeClass}">${badgeText}</span>
@@ -1091,7 +1132,7 @@ export class HostGameView
 
         parts.push(`
             <div class="tori-scammers-reveal-grid">
-                ${choices.map((c) =>
+                ${choices.map((c, idx) =>
                 {
                     const votersHtml = c.voters.length > 0
                         ? c.voters.map((v) => `
@@ -1105,7 +1146,7 @@ export class HostGameView
                     if (c.isReal)
                     {
                         return `
-                            <div class="tori-reveal-card tori-reveal-card--real">
+                            <div class="tori-reveal-card tori-reveal-card--real tori-anim-card-in" style="--stagger-i: ${idx};">
                                 <div class="tori-reveal-card-top">
                                     <span class="tori-reveal-badge tori-reveal-badge--real">✓ REAL TITLE</span>
                                     <span class="tori-reveal-pts-tag">+${SCAMMERS_POINTS.correctVote} pts each</span>
@@ -1122,7 +1163,7 @@ export class HostGameView
                         : `<span class="tori-reveal-pts-tag tori-reveal-pts-tag--zero">+0 pts</span>`;
 
                     return `
-                        <div class="tori-reveal-card tori-reveal-card--fake">
+                        <div class="tori-reveal-card tori-reveal-card--fake tori-anim-card-in" style="--stagger-i: ${idx};">
                             <div class="tori-reveal-card-top">
                                 <span class="tori-reveal-badge tori-reveal-badge--fake">FAKE • by ${authorsHtml}</span>
                                 ${ptsTag}
@@ -1170,11 +1211,11 @@ export class HostGameView
         const medalByRank = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
         const tieBannerHtml = isFirstPlaceTie
-            ? `<div class="tori-podium-tie-banner">🤝 It’s a Tie for 1st Place! (${firstPlaceWinners.map((w) => escapeHtml(w.name)).join(' & ')})</div>`
+            ? `<div class="tori-podium-tie-banner tori-anim-slam">🤝 It’s a Tie for 1st Place! (${firstPlaceWinners.map((w) => escapeHtml(w.name)).join(' & ')})</div>`
             : '';
 
         this.els.finalPodium.innerHTML = podiumPlayers.length > 0
-            ? tieBannerHtml + podiumPlayers.map((p) =>
+            ? tieBannerHtml + podiumPlayers.map((p, idx) =>
             {
                 const rank = p.rank || 1;
                 const mood = rank <= 2 ? 'happy' : 'idle';
@@ -1183,7 +1224,7 @@ export class HostGameView
                     ? `<span class="tori-tie-badge">TIE #${rank}</span>`
                     : '';
                 return `
-                    <div class="tori-podium-card tori-podium-card--${rank}">
+                    <div class="tori-podium-card tori-podium-card--${rank} tori-anim-podium-rise" style="--stagger-i: ${idx};">
                         <span class="tori-podium-medal">${medalByRank[rank] || `#${rank}`}</span>
                         ${tiePill}
                         <div class="tori-podium-avatar">${avatarHtml}</div>
