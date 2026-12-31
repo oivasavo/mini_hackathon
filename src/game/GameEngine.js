@@ -57,6 +57,7 @@ function createEmptyRoundGuesses() {
         // Scammers' Titles fields
         titleText: '',
         titleSubmitted: false,
+        titleLocked: false,
         usedSafetyQuip: false,
         safetyQuipIndex: null,
         draftTitle: '',
@@ -138,6 +139,8 @@ export class GameEngine {
 
         this.listings = [];
         this.players = []; // Host is NEVER included in this array
+        this.hostPlayerId = null; // First joined player (VIP) with remote host controls
+        this.qrModalOpen = false; // Synced enlarged QR modal state for the TV display
         this.roundChoices = []; // Scammers' Titles Part 2 choices
         this.exactGuesserIds = new Set(); // Scammers' Titles Part 1 exact guessers
         this.safetyQuipCount = 0; // Per-round SafetyQuip sequence counter
@@ -148,6 +151,42 @@ export class GameEngine {
         this._lastTickAt = 0;
         this._lastBroadcastSec = null;
         this._tickInterval = null;
+    }
+
+    _ensureHostPlayer() {
+        const current = this.players.find((p) => p.id === this.hostPlayerId && p.connected);
+        if (current) {
+            return;
+        }
+        const nextConnected = this.players.find((p) => p.connected) || null;
+        this.hostPlayerId = nextConnected ? nextConnected.id : null;
+    }
+
+    transferHostPlayer(fromPlayerId, targetPlayerId) {
+        if (fromPlayerId !== null && fromPlayerId !== this.hostPlayerId) {
+            return false;
+        }
+        const target = this.players.find((p) => p.id === targetPlayerId && p.connected);
+        if (!target || target.id === this.hostPlayerId) {
+            return false;
+        }
+        this.hostPlayerId = target.id;
+        this._notify();
+        return true;
+    }
+
+    setQrModalOpen(open) {
+        const next = Boolean(open);
+        if (this.qrModalOpen === next) {
+            return true;
+        }
+        this.qrModalOpen = next;
+        this._notify();
+        return true;
+    }
+
+    toggleQrModal() {
+        return this.setQrModalOpen(!this.qrModalOpen);
     }
 
     setGameMode(mode) {
@@ -402,6 +441,9 @@ export class GameEngine {
             existing.connected = true;
 
             if (previousId !== playerId) {
+                if (this.hostPlayerId === previousId) {
+                    this.hostPlayerId = playerId;
+                }
                 if (this.exactGuesserIds.has(previousId)) {
                     this.exactGuesserIds.delete(previousId);
                     this.exactGuesserIds.add(playerId);
@@ -414,6 +456,7 @@ export class GameEngine {
                 }
             }
 
+            this._ensureHostPlayer();
             this._notify();
             return {
                 player: existing,
@@ -435,6 +478,7 @@ export class GameEngine {
         };
 
         this.players.push(player);
+        this._ensureHostPlayer();
         this._notify();
 
         return {
@@ -453,9 +497,11 @@ export class GameEngine {
 
         if (this.phase === 'waiting') {
             this.players.splice(idx, 1);
+            this._ensureHostPlayer();
         }
         else {
             this.players[idx].connected = false;
+            this._ensureHostPlayer();
             if (this._checkAllGuessedEndPart()) {
                 return;
             }
@@ -507,6 +553,8 @@ export class GameEngine {
                 lastRoundResult: null,
                 history: []
             }));
+        this._ensureHostPlayer();
+        this.qrModalOpen = false;
 
         this.listings = picked;
         this.matchRounds = picked.length;
@@ -543,6 +591,7 @@ export class GameEngine {
                 lastRoundResult: null,
                 history: []
             }));
+        this._ensureHostPlayer();
         this._notify();
     }
 
@@ -713,7 +762,7 @@ export class GameEngine {
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player) {
+        if (!player || player.currentRound.titleLocked) {
             return false;
         }
 
@@ -721,13 +770,13 @@ export class GameEngine {
         return true;
     }
 
-    submitTitle(playerId, rawText, { isSafetyQuip = false } = {}) {
+    submitTitle(playerId, rawText, { isSafetyQuip = false, lockTitle = false } = {}) {
         if (this.phase !== 'write' || this.paused) {
             return false;
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player) {
+        if (!player || player.currentRound.titleLocked) {
             return false;
         }
 
@@ -738,6 +787,7 @@ export class GameEngine {
 
         player.currentRound.titleText = text;
         player.currentRound.titleSubmitted = true;
+        player.currentRound.titleLocked = Boolean(lockTitle);
         player.currentRound.usedSafetyQuip = Boolean(isSafetyQuip);
         player.currentRound.draftTitle = '';
 
@@ -758,7 +808,7 @@ export class GameEngine {
         }
 
         const player = this.players.find((p) => p.id === playerId);
-        if (!player) {
+        if (!player || player.currentRound.titleLocked) {
             return false;
         }
 
@@ -774,7 +824,7 @@ export class GameEngine {
             return false;
         }
 
-        return this.submitTitle(playerId, text, { isSafetyQuip: true });
+        return this.submitTitle(playerId, text, { isSafetyQuip: true, lockTitle: true });
     }
 
     _normalizePlayerVoteOrder(playerId, rawOrder) {
@@ -1798,6 +1848,7 @@ export class GameEngine {
             characterId: p.characterId,
             totalPoints: p.totalPoints,
             connected: p.connected,
+            isHostPlayer: p.id === this.hostPlayerId,
             hasGuessed: this._hasGuessedCurrentPart(p),
             isExactPart1: this.exactGuesserIds.has(p.id),
             isEligible: this._isPlayerEligibleForCurrentPhase(p),
@@ -1823,6 +1874,8 @@ export class GameEngine {
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
+            hostPlayerId: this.hostPlayerId,
+            qrModalOpen: this.qrModalOpen,
             totalRounds: effectiveTotal,
             selectedRoundCount: this.totalRounds,
             scoringMode: this.scoringMode,
@@ -1855,6 +1908,7 @@ export class GameEngine {
         const player = this.players.find((p) => p.id === playerId) || null;
         const isWaiting = this.phase === 'waiting';
         const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
+        const isHostPlayer = Boolean(player && player.id === this.hostPlayerId);
         const isExactPart1 = player ? this.exactGuesserIds.has(player.id) : false;
         let voteChoices = null;
         if (this.phase === 'vote' && player && !isExactPart1) {
@@ -1879,6 +1933,12 @@ export class GameEngine {
             }
         }
 
+        const hostTargets = isHostPlayer
+            ? this.players
+                .filter((p) => p.connected && p.id !== player.id)
+                .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }))
+            : null;
+
         return {
             role: 'player',
             code: meta.code || null,
@@ -1888,10 +1948,17 @@ export class GameEngine {
             phase: this.phase,
             nextPhase: this.nextPhase,
             paused: this.paused,
+            hostPlayerId: this.hostPlayerId,
+            qrModalOpen: this.qrModalOpen,
             totalRounds: effectiveTotal,
+            selectedRoundCount: this.totalRounds,
             scoringMode: this.scoringMode,
             closestBonus: this.closestBonus,
             phaseDurationsSec: { ...this.phaseDurationsSec },
+            selectedCategories: isHostPlayer ? [...this.selectedCategories] : null,
+            priceRange: isHostPlayer ? this.getEffectivePriceRange() : null,
+            availableListingCount: isHostPlayer ? this.getAvailableListingCount() : null,
+            hostTargets,
             currentRound: this.currentRound,
             timeRemainingMs: Math.round(this.timeRemainingMs),
             phaseDurationMs: this.phaseDurationMs,
@@ -1900,7 +1967,12 @@ export class GameEngine {
             listing: this._getVisibleListing(),
             voteChoices,
             lobbyPlayers: isWaiting
-                ? this.players.map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }))
+                ? this.players.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    characterId: p.characterId,
+                    isHostPlayer: p.id === this.hostPlayerId
+                }))
                 : null,
             playerCount: isWaiting ? this.players.length : null,
             me: player
@@ -1911,6 +1983,7 @@ export class GameEngine {
                     totalPoints: player.totalPoints,
                     currentRound: { ...player.currentRound },
                     hasGuessed: this._hasGuessedCurrentPart(player),
+                    isHostPlayer,
                     isExactPart1,
                     lastRoundResult: player.lastRoundResult ? { ...player.lastRoundResult } : null,
                     history: player.history.map((h) => ({ ...h }))
