@@ -36,7 +36,7 @@ export const SCAMMERS_TASKS = Object.freeze([
         id: 'funniest',
         label: 'Funniest Title',
         shortLabel: 'Funniest Title',
-        description: 'Write the funniest title for the photo and vote for your favorite (real title hidden)'
+        description: 'Write the funniest title and rank everyone’s answers from best to worst (real title hidden)'
     }
 ]);
 
@@ -78,6 +78,33 @@ export function sanitizeSubmittedTitle (raw)
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, SCAMMERS_MAX_TITLE_LENGTH);
+}
+
+/**
+ * SafetyQuip helper: extracts the first sentence of the listing description
+ * up to (and excluding) the first period.
+ */
+export function extractSafetyQuipTitle (listing)
+{
+    const desc = String(listing?.description ?? '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^\.+/, '')
+        .trim();
+
+    if (desc)
+    {
+        const dotIdx = desc.indexOf('.');
+        const firstSentence = (dotIdx >= 0 ? desc.slice(0, dotIdx) : desc).trim();
+        if (firstSentence)
+        {
+            return sanitizeSubmittedTitle(firstSentence);
+        }
+        return sanitizeSubmittedTitle(desc);
+    }
+
+    const fallback = String(listing?.category ?? 'Mystery Tori Item').trim();
+    return sanitizeSubmittedTitle(fallback);
 }
 
 export function normalizeTitleForMatch (raw)
@@ -422,4 +449,213 @@ export function calculateScammersRoundScores (
     }
 
     return results;
+}
+
+/**
+ * Scores a ranked 'funniest' round where every voter drags all other players'
+ * titles from best (index 0) to worst (last index).
+ *
+ * Answers are ordered from best to worst by average normalized rank across voters.
+ * Final points are scaled by SCAMMERS_POINTS.fooledPlayer (50):
+ *   1st (best)  -> (M - 1) * 50
+ *   2nd         -> (M - 2) * 50
+ *   ...
+ *   last (worst)-> 0
+ * where M is the number of ranked answers. Ties share the same rank & points.
+ */
+export function calculateRankedFunniestScores (players, choices)
+{
+    const choiceById = new Map(choices.map((c) => [c.id, c]));
+    const playerById = new Map(players.map((p) => [p.id, p]));
+    const statsByChoiceId = new Map();
+
+    for (const choice of choices)
+    {
+        statsByChoiceId.set(choice.id, {
+            choice,
+            rankSum: 0,
+            normSum: 0,
+            voteCount: 0,
+            topPickVoters: []
+        });
+    }
+
+    const voterTopPickByPlayerId = new Map();
+    let totalBallots = 0;
+
+    for (const p of players)
+    {
+        const rawOrder = Array.isArray(p.currentRound?.voteOrder) ? p.currentRound.voteOrder : null;
+        if (!rawOrder || rawOrder.length === 0)
+        {
+            continue;
+        }
+
+        // Deduplicate & strip any invalid or self-authored choice IDs
+        const seen = new Set();
+        const validOrder = [];
+        for (const id of rawOrder)
+        {
+            if (seen.has(id)) continue;
+            const c = choiceById.get(id);
+            if (!c || c.authorIds.includes(p.id)) continue;
+            seen.add(id);
+            validOrder.push(id);
+        }
+
+        if (validOrder.length === 0)
+        {
+            continue;
+        }
+
+        totalBallots += 1;
+        const k = validOrder.length;
+        const topChoice = choiceById.get(validOrder[0]);
+        if (topChoice)
+        {
+            voterTopPickByPlayerId.set(p.id, {
+                choiceId: topChoice.id,
+                text: topChoice.text,
+                authorNames: topChoice.authorIds
+                    .map((aid) => playerById.get(aid)?.name)
+                    .filter(Boolean)
+            });
+        }
+
+        for (let idx = 0; idx < k; idx += 1)
+        {
+            const cid = validOrder[idx];
+            const st = statsByChoiceId.get(cid);
+            if (!st) continue;
+            st.rankSum += (idx + 1);
+            st.normSum += k > 1 ? ((k - 1 - idx) / (k - 1)) : 1;
+            st.voteCount += 1;
+            if (idx === 0)
+            {
+                st.topPickVoters.push({
+                    id: p.id,
+                    name: p.name,
+                    characterId: p.characterId
+                });
+            }
+        }
+    }
+
+    const EPSILON = 1e-9;
+    const rankedStats = Array.from(statsByChoiceId.values()).map((st) => ({
+        ...st,
+        avgRank: st.voteCount > 0 ? Number((st.rankSum / st.voteCount).toFixed(2)) : null,
+        avgNorm: st.voteCount > 0 ? (st.normSum / st.voteCount) : -1
+    }));
+
+    rankedStats.sort((a, b) =>
+    {
+        if (Math.abs(b.avgNorm - a.avgNorm) > EPSILON)
+        {
+            return b.avgNorm - a.avgNorm;
+        }
+        const aRank = a.avgRank ?? Infinity;
+        const bRank = b.avgRank ?? Infinity;
+        if (Math.abs(aRank - bRank) > EPSILON)
+        {
+            return aRank - bRank;
+        }
+        return b.topPickVoters.length - a.topPickVoters.length;
+    });
+
+    const M = rankedStats.length;
+    let prevNorm = null;
+    let prevVoteCount = null;
+    let currentRankIndex = 0;
+
+    for (let i = 0; i < M; i += 1)
+    {
+        const st = rankedStats[i];
+        const sameAsPrev = prevNorm !== null
+            && Math.abs(st.avgNorm - prevNorm) <= EPSILON
+            && (st.voteCount > 0) === (prevVoteCount > 0);
+        if (!sameAsPrev)
+        {
+            currentRankIndex = i;
+            prevNorm = st.avgNorm;
+            prevVoteCount = st.voteCount;
+        }
+        st.rankIndex = currentRankIndex;
+        st.placement = currentRankIndex + 1;
+        st.pointsEach = (M > 1 && totalBallots > 0 && st.voteCount > 0)
+            ? Math.max(0, (M - 1 - currentRankIndex) * SCAMMERS_POINTS.fooledPlayer)
+            : 0;
+        st.isTopVoted = totalBallots > 0 && st.voteCount > 0 && currentRankIndex === 0;
+    }
+
+    const placementCounts = new Map();
+    for (const st of rankedStats)
+    {
+        placementCounts.set(st.placement, (placementCounts.get(st.placement) || 0) + 1);
+    }
+    for (const st of rankedStats)
+    {
+        st.isTiedPlacement = (placementCounts.get(st.placement) || 0) > 1;
+    }
+
+    const results = new Map();
+    for (const p of players)
+    {
+        const topPick = voterTopPickByPlayerId.get(p.id) || null;
+        results.set(p.id, {
+            submittedTitle: sanitizeSubmittedTitle(p.currentRound?.titleText || ''),
+            usedSafetyQuip: Boolean(p.currentRound?.usedSafetyQuip),
+            isExactGuess: false,
+            exactPoints: 0,
+            voteChoiceId: topPick ? topPick.choiceId : null,
+            votedTitle: topPick ? topPick.text : null,
+            votedIsReal: false,
+            votedAuthorNames: topPick ? topPick.authorNames : [],
+            votePoints: 0,
+            fooledVoterNames: [],
+            fooledCount: 0,
+            bluffPoints: 0,
+            rankedPlacement: null,
+            rankedTotalChoices: M,
+            rankedAvgRank: null,
+            rankedIsTied: false,
+            topPickCount: 0,
+            totalPoints: 0
+        });
+    }
+
+    for (const st of rankedStats)
+    {
+        const safetyQuipAuthorIds = st.choice.authorIds.filter(
+            (aid) => Boolean(playerById.get(aid)?.currentRound?.usedSafetyQuip)
+        );
+        st.safetyQuipAuthorIds = safetyQuipAuthorIds;
+        st.isSafetyQuip = safetyQuipAuthorIds.length > 0;
+        st.allSafetyQuip = st.choice.authorIds.length > 0 && safetyQuipAuthorIds.length === st.choice.authorIds.length;
+        st.halfPointsEach = Math.round(st.pointsEach / 2);
+        st.displayPointsEach = st.allSafetyQuip ? st.halfPointsEach : st.pointsEach;
+
+        for (const authorId of st.choice.authorIds)
+        {
+            const entry = results.get(authorId);
+            if (!entry) continue;
+            const authorUsedQuip = Boolean(playerById.get(authorId)?.currentRound?.usedSafetyQuip);
+            const awardedPts = authorUsedQuip ? st.halfPointsEach : st.pointsEach;
+            entry.usedSafetyQuip = authorUsedQuip;
+            entry.rankedPlacement = st.placement;
+            entry.rankedTotalChoices = M;
+            entry.rankedAvgRank = st.avgRank;
+            entry.rankedIsTied = st.isTiedPlacement;
+            entry.topPickCount = st.topPickVoters.length;
+            entry.fooledCount = st.topPickVoters.length;
+            entry.fooledVoterNames = st.topPickVoters.map((v) => v.name);
+            entry.bluffPoints = awardedPts;
+            entry.totalPoints = awardedPts;
+        }
+    }
+
+    return {
+        scoresByPlayerId: results,
+        rankedStats
+    };
 }

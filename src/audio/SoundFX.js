@@ -12,6 +12,12 @@ class SoundFXManager
         this._victoryActive = false;
         this._victoryStep = 0;
 
+        this._bgmTimer = null;
+        this._bgmActive = false;
+        this._bgmWanted = false;
+        this._bgmStep = 0;
+        this._noiseBuffer = null;
+
         if (typeof window !== 'undefined')
         {
             const unlock = () =>
@@ -19,7 +25,17 @@ class SoundFXManager
                 this._ensureContext();
                 if (this.ctx && this.ctx.state === 'suspended')
                 {
-                    this.ctx.resume().catch(() => {});
+                    this.ctx.resume().then(() =>
+                    {
+                        if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
+                        {
+                            this._beginBgmLoop();
+                        }
+                    }).catch(() => {});
+                }
+                else if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
+                {
+                    this._beginBgmLoop();
                 }
             };
             window.addEventListener('pointerdown', unlock, { passive: true });
@@ -54,6 +70,11 @@ class SoundFXManager
 
             this.master.connect(limiter);
             limiter.connect(this.ctx.destination);
+
+            // Dedicated softer sub-bus for background music so SFX always cut through clearly
+            this.bgmBus = this.ctx.createGain();
+            this.bgmBus.gain.setValueAtTime(0.45, this.ctx.currentTime);
+            this.bgmBus.connect(this.master);
         }
         catch (_)
         {
@@ -73,8 +94,262 @@ class SoundFXManager
         if (this.muted)
         {
             this.stopVictoryMusic();
+            this._haltBgmTimer();
+        }
+        else if (this._bgmWanted && !this._victoryActive)
+        {
+            this.startBackgroundMusic();
         }
         return this.muted;
+    }
+
+    _playBgmTone ({ freq, endFreq = null, duration = 0.14, type = 'triangle', gain = 0.12, delay = 0, attack = 0.008 })
+    {
+        if (this.muted || !this._bgmActive)
+        {
+            return;
+        }
+        const ctx = this._ensureContext();
+        if (!ctx || ctx.state !== 'running')
+        {
+            return;
+        }
+
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const amp = ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== null)
+        {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+        }
+
+        amp.gain.setValueAtTime(0.0001, now);
+        amp.gain.linearRampToValueAtTime(gain, now + attack);
+        amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(amp);
+        amp.connect(this.bgmBus || this.master || ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + duration + 0.025);
+    }
+
+    _playBgmHiHat (accent = false)
+    {
+        if (this.muted || !this._bgmActive)
+        {
+            return;
+        }
+        const ctx = this._ensureContext();
+        if (!ctx || ctx.state !== 'running')
+        {
+            return;
+        }
+
+        if (!this._noiseBuffer)
+        {
+            const length = Math.floor(ctx.sampleRate * 0.05);
+            const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < length; i += 1)
+            {
+                data[i] = Math.random() * 2 - 1;
+            }
+            this._noiseBuffer = buffer;
+        }
+
+        const now = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = this._noiseBuffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.setValueAtTime(accent ? 6200 : 8000, now);
+
+        const amp = ctx.createGain();
+        const peak = accent ? 0.085 : 0.04;
+        amp.gain.setValueAtTime(peak, now);
+        amp.gain.exponentialRampToValueAtTime(0.0001, now + (accent ? 0.045 : 0.025));
+
+        src.connect(filter);
+        filter.connect(amp);
+        amp.connect(this.bgmBus || this.master || ctx.destination);
+
+        src.start(now);
+        src.stop(now + 0.05);
+    }
+
+    /**
+     * Bouncy, jazzy Quiplash-style game-show background groove.
+     * Plays on host & lobby screens; stops automatically on victory scoreboard or mute.
+     */
+    startBackgroundMusic ()
+    {
+        this._bgmWanted = true;
+        if (this.muted || this._victoryActive || this._bgmActive)
+        {
+            return;
+        }
+
+        const ctx = this._ensureContext();
+        if (!ctx)
+        {
+            return;
+        }
+
+        if (ctx.state === 'suspended')
+        {
+            ctx.resume().then(() =>
+            {
+                if (this._bgmWanted && !this.muted && !this._victoryActive && !this._bgmActive)
+                {
+                    this._beginBgmLoop();
+                }
+            }).catch(() => {});
+            return;
+        }
+
+        this._beginBgmLoop();
+    }
+
+    _beginBgmLoop ()
+    {
+        if (this._bgmActive || this.muted || this._victoryActive || !this._bgmWanted)
+        {
+            return;
+        }
+        this._bgmActive = true;
+
+        // 32-step funky game-show groove (8th-note steps at ~118 BPM, slight swing feel)
+        // Progression: Cmaj7 (8) -> Am7 (8) -> Dm7 (8) -> G9 (8)
+        const bassLine = [
+            // Bar 1: Cmaj7
+            130.81, 0, 164.81, 196.00, 0, 196.00, 164.81, 146.83,
+            // Bar 2: Am7
+            110.00, 0, 130.81, 164.81, 0, 164.81, 196.00, 164.81,
+            // Bar 3: Dm7
+            146.83, 0, 174.61, 220.00, 0, 220.00, 196.00, 174.61,
+            // Bar 4: G9 turnaround
+            196.00, 0, 146.83, 196.00, 0, 164.81, 146.83, 123.47
+        ];
+
+        // Off-beat bouncy chord stabs (sparse, cheeky Rhodes/marimba comping)
+        const chordStabs = {
+            2: [329.63, 392.00, 493.88],
+            6: [329.63, 392.00, 493.88],
+            10: [329.63, 392.00, 523.25],
+            14: [329.63, 392.00, 523.25],
+            18: [349.23, 440.00, 523.25],
+            22: [349.23, 440.00, 523.25],
+            26: [349.23, 392.00, 493.88],
+            30: [392.00, 493.88, 587.33]
+        };
+
+        // Playful syncopated Quiplash-like pluck riff
+        const melody = [
+            523.25, 0, 659.25, 0, 587.33, 659.25, 783.99, 0,
+            659.25, 0, 523.25, 0, 440.00, 523.25, 0, 392.00,
+            587.33, 0, 698.46, 0, 659.25, 587.33, 523.25, 0,
+            587.33, 659.25, 783.99, 0, 659.25, 0, 587.33, 0
+        ];
+
+        const tickStep = () =>
+        {
+            if (!this._bgmActive || this.muted || this._victoryActive)
+            {
+                this._haltBgmTimer();
+                return;
+            }
+
+            const step = this._bgmStep % 32;
+            this._bgmStep += 1;
+
+            // Soft kick-like thump on beats 1 & 3 (steps 0, 4, 8, 12, ...)
+            if (step % 4 === 0)
+            {
+                this._playBgmTone({
+                    freq: 105,
+                    endFreq: 46,
+                    duration: 0.09,
+                    type: 'sine',
+                    gain: 0.16,
+                    attack: 0.004
+                });
+            }
+
+            // Crisp brushed hi-hat / shaker pulse
+            if (step % 2 === 1)
+            {
+                this._playBgmHiHat(step % 4 === 3);
+            }
+
+            // Walking funky bass
+            const bassFreq = bassLine[step];
+            if (bassFreq)
+            {
+                this._playBgmTone({
+                    freq: bassFreq,
+                    duration: 0.21,
+                    type: 'triangle',
+                    gain: 0.19,
+                    attack: 0.006
+                });
+            }
+
+            // Cheeky off-beat chord stabs
+            const stab = chordStabs[step];
+            if (stab)
+            {
+                for (const note of stab)
+                {
+                    this._playBgmTone({
+                        freq: note,
+                        duration: 0.14,
+                        type: 'sine',
+                        gain: 0.065,
+                        attack: 0.005
+                    });
+                }
+            }
+
+            // Playful marimba/pluck melody
+            const melFreq = melody[step];
+            if (melFreq)
+            {
+                this._playBgmTone({
+                    freq: melFreq,
+                    duration: 0.17,
+                    type: 'triangle',
+                    gain: 0.105,
+                    attack: 0.005
+                });
+            }
+
+            // Subtle swing: even steps slightly longer (272ms), odd steps slightly shorter (236ms)
+            const nextDelayMs = (step % 2 === 0) ? 272 : 236;
+            this._bgmTimer = setTimeout(tickStep, nextDelayMs);
+        };
+
+        tickStep();
+    }
+
+    _haltBgmTimer ()
+    {
+        this._bgmActive = false;
+        if (this._bgmTimer)
+        {
+            clearTimeout(this._bgmTimer);
+            this._bgmTimer = null;
+        }
+    }
+
+    stopBackgroundMusic ()
+    {
+        this._bgmWanted = false;
+        this._haltBgmTimer();
     }
 
     _playTone ({ freq, endFreq = null, duration = 0.12, type = 'triangle', gain = 0.14, delay = 0 })
@@ -167,6 +442,7 @@ class SoundFXManager
     /** Upbeat game-show victory fanfare + looping celebratory melody on final screen */
     startVictoryMusic ()
     {
+        this.stopBackgroundMusic();
         if (this.muted || this._victoryActive)
         {
             return;

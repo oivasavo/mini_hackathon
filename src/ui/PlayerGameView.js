@@ -37,6 +37,12 @@ export class PlayerGameView
         this._lastSoundPhaseKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
+        this._rankedVoteOrder = [];
+        this._rankedChoicesSignature = null;
+        this._isFunniestVote = false;
+        this._isVoteLocked = false;
+        this._isVotePaused = false;
+        this._dragState = null;
         this._noticeTimer = null;
         this._rafId = null;
         this._timerSync = null;
@@ -59,6 +65,9 @@ export class PlayerGameView
         this._lastSoundPhaseKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
+        this._rankedVoteOrder = [];
+        this._rankedChoicesSignature = null;
+        this._cancelDragState();
         this._stopSmoothTimer();
     }
 
@@ -85,6 +94,7 @@ export class PlayerGameView
         }
 
         this.show();
+        soundFX.stopBackgroundMusic();
 
         const me = state.me;
         this.els.playerName.textContent = me.name;
@@ -267,6 +277,9 @@ export class PlayerGameView
                                 <button type="submit" class="tori-btn tori-btn--primary tori-btn--launch" data-el="submitTitleBtn">
                                     <span data-el="submitTitleLabel">Submit Title</span>
                                 </button>
+                                <button type="button" class="tori-btn tori-btn--safety is-hidden" data-el="safetyQuipBtn">
+                                    ⚡ SafetyQuip
+                                </button>
                             </form>
 
                             <!-- Scammers' Titles Part 2: Pick & Lock In Vote -->
@@ -407,6 +420,7 @@ export class PlayerGameView
             titleInputError: q('[data-el="titleInputError"]'),
             submitTitleBtn: q('[data-el="submitTitleBtn"]'),
             submitTitleLabel: q('[data-el="submitTitleLabel"]'),
+            safetyQuipBtn: q('[data-el="safetyQuipBtn"]'),
 
             voteStage: q('[data-el="voteStage"]'),
             exactSitOutBox: q('[data-el="exactSitOutBox"]'),
@@ -508,8 +522,35 @@ export class PlayerGameView
             this.roomManager.submitTitle(raw);
         });
 
+        this.els.safetyQuipBtn.addEventListener('click', () =>
+        {
+            if (this.els.safetyQuipBtn.disabled)
+            {
+                return;
+            }
+            this.els.titleInputError.classList.add('is-hidden');
+            this.els.titleInput.value = '';
+            soundFX.playGuess();
+            this.roomManager.submitSafetyQuip();
+        });
+
         this.els.voteChoicesList.addEventListener('click', (event) =>
         {
+            // Ranked funniest mode: ▲ / ▼ nudge buttons
+            const moveBtn = event.target.closest('[data-rank-move]');
+            if (moveBtn && this._isFunniestVote && !this._isVoteLocked && !this._isVotePaused)
+            {
+                const card = moveBtn.closest('[data-rank-card]');
+                const choiceId = card?.getAttribute('data-rank-card');
+                const delta = Number(moveBtn.getAttribute('data-rank-move'));
+                if (choiceId && (delta === -1 || delta === 1))
+                {
+                    this._nudgeRankChoice(choiceId, delta);
+                }
+                return;
+            }
+
+            // Single-pick mode ('real_title')
             const btn = event.target.closest('[data-choice-id]');
             if (!btn || btn.disabled)
             {
@@ -529,14 +570,243 @@ export class PlayerGameView
             this.roomManager.setDraftVote(choiceId);
         });
 
+        // Pointer Events drag-to-rank for Funniest Title mode (mobile & desktop)
+        this.els.voteChoicesList.addEventListener('pointerdown', (event) => this._handleRankPointerDown(event));
+        this.els.voteChoicesList.addEventListener('pointermove', (event) => this._handleRankPointerMove(event));
+        this.els.voteChoicesList.addEventListener('pointerup', (event) => this._handleRankPointerEnd(event));
+        this.els.voteChoicesList.addEventListener('pointercancel', (event) => this._handleRankPointerEnd(event));
+
         this.els.lockVoteBtn.addEventListener('click', () =>
         {
-            if (!this._selectedVoteChoiceId || this.els.lockVoteBtn.disabled)
+            if (this.els.lockVoteBtn.disabled)
+            {
+                return;
+            }
+            if (this._isFunniestVote)
+            {
+                if (this._rankedVoteOrder.length === 0)
+                {
+                    return;
+                }
+                this._cancelDragState();
+                soundFX.playGuess();
+                this.roomManager.lockVoteOrder([...this._rankedVoteOrder]);
+                return;
+            }
+            if (!this._selectedVoteChoiceId)
             {
                 return;
             }
             soundFX.playGuess();
             this.roomManager.lockVote(this._selectedVoteChoiceId);
+        });
+    }
+
+    _nudgeRankChoice (choiceId, delta)
+    {
+        const idx = this._rankedVoteOrder.indexOf(choiceId);
+        const targetIdx = idx + delta;
+        if (idx === -1 || targetIdx < 0 || targetIdx >= this._rankedVoteOrder.length)
+        {
+            return;
+        }
+        [this._rankedVoteOrder[idx], this._rankedVoteOrder[targetIdx]] = [
+            this._rankedVoteOrder[targetIdx],
+            this._rankedVoteOrder[idx]
+        ];
+        const cards = Array.from(this.els.voteChoicesList.querySelectorAll('[data-rank-card]'));
+        const cardA = cards[idx];
+        const cardB = cards[targetIdx];
+        if (cardA && cardB)
+        {
+            if (delta < 0)
+            {
+                this.els.voteChoicesList.insertBefore(cardA, cardB);
+            }
+            else
+            {
+                this.els.voteChoicesList.insertBefore(cardB, cardA);
+            }
+        }
+        this._refreshRankCardBadges();
+        this.roomManager.setDraftVoteOrder([...this._rankedVoteOrder]);
+    }
+
+    _handleRankPointerDown (event)
+    {
+        if (!this._isFunniestVote || this._isVoteLocked || this._isVotePaused)
+        {
+            return;
+        }
+        if (event.button !== 0 && event.pointerType === 'mouse')
+        {
+            return;
+        }
+        if (event.target.closest('[data-rank-move]'))
+        {
+            return;
+        }
+        const card = event.target.closest('[data-rank-card]');
+        if (!card)
+        {
+            return;
+        }
+
+        try
+        {
+            card.setPointerCapture(event.pointerId);
+        }
+        catch (_)
+        {
+            // Ignore capture errors
+        }
+
+        this._dragState = {
+            pointerId: event.pointerId,
+            card,
+            originY: event.clientY,
+            dragging: false,
+            changed: false
+        };
+    }
+
+    _handleRankPointerMove (event)
+    {
+        const ds = this._dragState;
+        if (!ds || event.pointerId !== ds.pointerId)
+        {
+            return;
+        }
+
+        let dy = event.clientY - ds.originY;
+        if (!ds.dragging)
+        {
+            if (Math.abs(dy) < 4)
+            {
+                return;
+            }
+            ds.dragging = true;
+            ds.card.classList.add('is-dragging');
+        }
+
+        event.preventDefault();
+        ds.card.style.transform = `translateY(${dy}px)`;
+
+        const draggedRect = ds.card.getBoundingClientRect();
+        const draggedMidY = draggedRect.top + (draggedRect.height / 2);
+
+        const prev = ds.card.previousElementSibling;
+        if (prev && prev.hasAttribute('data-rank-card'))
+        {
+            const prevRect = prev.getBoundingClientRect();
+            const prevMidY = prevRect.top + (prevRect.height / 2);
+            if (draggedMidY < prevMidY)
+            {
+                const beforeTop = ds.card.offsetTop;
+                this.els.voteChoicesList.insertBefore(ds.card, prev);
+                const afterTop = ds.card.offsetTop;
+                ds.originY += (afterTop - beforeTop);
+                dy = event.clientY - ds.originY;
+                ds.card.style.transform = `translateY(${dy}px)`;
+                this._syncOrderFromDom();
+                this._refreshRankCardBadges();
+                ds.changed = true;
+                return;
+            }
+        }
+
+        const next = ds.card.nextElementSibling;
+        if (next && next.hasAttribute('data-rank-card'))
+        {
+            const nextRect = next.getBoundingClientRect();
+            const nextMidY = nextRect.top + (nextRect.height / 2);
+            if (draggedMidY > nextMidY)
+            {
+                const beforeTop = ds.card.offsetTop;
+                this.els.voteChoicesList.insertBefore(next, ds.card);
+                const afterTop = ds.card.offsetTop;
+                ds.originY += (afterTop - beforeTop);
+                dy = event.clientY - ds.originY;
+                ds.card.style.transform = `translateY(${dy}px)`;
+                this._syncOrderFromDom();
+                this._refreshRankCardBadges();
+                ds.changed = true;
+            }
+        }
+    }
+
+    _handleRankPointerEnd (event)
+    {
+        const ds = this._dragState;
+        if (!ds || event.pointerId !== ds.pointerId)
+        {
+            return;
+        }
+
+        const didChange = ds.changed;
+        try
+        {
+            if (ds.card.hasPointerCapture && ds.card.hasPointerCapture(ds.pointerId))
+            {
+                ds.card.releasePointerCapture(ds.pointerId);
+            }
+        }
+        catch (_)
+        {
+            // Ignore
+        }
+
+        ds.card.classList.remove('is-dragging');
+        ds.card.style.transform = '';
+        this._dragState = null;
+
+        if (didChange)
+        {
+            this._syncOrderFromDom();
+            this.roomManager.setDraftVoteOrder([...this._rankedVoteOrder]);
+        }
+    }
+
+    _cancelDragState ()
+    {
+        if (!this._dragState)
+        {
+            return;
+        }
+        this._dragState.card.classList.remove('is-dragging');
+        this._dragState.card.style.transform = '';
+        this._dragState = null;
+    }
+
+    _syncOrderFromDom ()
+    {
+        this._rankedVoteOrder = Array.from(this.els.voteChoicesList.querySelectorAll('[data-rank-card]'))
+            .map((el) => el.getAttribute('data-rank-card'))
+            .filter(Boolean);
+    }
+
+    _refreshRankCardBadges ()
+    {
+        const cards = Array.from(this.els.voteChoicesList.querySelectorAll('[data-rank-card]'));
+        const total = cards.length;
+        const lockedOrPaused = this._isVoteLocked || this._isVotePaused;
+
+        cards.forEach((card, idx) =>
+        {
+            card.classList.toggle('is-locked', this._isVoteLocked);
+            const badge = card.querySelector('[data-rank-badge]');
+            if (badge)
+            {
+                badge.textContent = idx === 0
+                    ? '#1 Best'
+                    : (idx === total - 1 && total > 1 ? `#${idx + 1} Worst` : `#${idx + 1}`);
+                badge.classList.toggle('is-best', idx === 0);
+                badge.classList.toggle('is-worst', idx === total - 1 && total > 1);
+            }
+            const upBtn = card.querySelector('[data-rank-move="-1"]');
+            const downBtn = card.querySelector('[data-rank-move="1"]');
+            if (upBtn) upBtn.disabled = lockedOrPaused || idx === 0;
+            if (downBtn) downBtn.disabled = lockedOrPaused || idx === total - 1;
         });
     }
 
@@ -644,7 +914,7 @@ export class PlayerGameView
                 // Between parts of one round: NO timer number, just huge phase name
                 let nextLabel = 'Image';
                 if (state.nextPhase === 'part3') nextLabel = 'Description';
-                else if (state.nextPhase === 'vote') nextLabel = isFunniest ? 'Vote for the Funniest' : 'Pick the Real Title';
+                else if (state.nextPhase === 'vote') nextLabel = isFunniest ? 'Rank Best to Worst' : 'Pick the Real Title';
                 this.els.countdownRound.classList.add('is-hidden');
                 this.els.countdownLabel.textContent = nextLabel;
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
@@ -663,6 +933,9 @@ export class PlayerGameView
             this._lastPhaseKey = phaseKey;
             this._lastVoteRenderKey = null;
             this._selectedVoteChoiceId = null;
+            this._rankedVoteOrder = [];
+            this._rankedChoicesSignature = null;
+            this._cancelDragState();
             this.els.priceInput.value = '';
             this.els.inputError.classList.add('is-hidden');
             this.els.titleInput.value = '';
@@ -674,7 +947,7 @@ export class PlayerGameView
         {
             this.els.phaseTitle.textContent = state.phase === 'write'
                 ? 'Write the Funniest Title'
-                : 'Vote for the Funniest';
+                : 'Rank Best to Worst';
         }
         else
         {
@@ -730,13 +1003,15 @@ export class PlayerGameView
             this.els.titleForm.classList.remove('is-hidden');
 
             this.els.maxPointsText.textContent = isFunniest
-                ? `+${SCAMMERS_POINTS.fooledPlayer} pts / vote`
+                ? 'Rank Best → Worst'
                 : `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
             this.els.titleInput.placeholder = isFunniest
                 ? 'Write the funniest title for this listing...'
                 : 'Guess the real title or write a convincing fake...';
             this.els.titleInput.disabled = disabled;
             this.els.submitTitleBtn.disabled = disabled;
+            this.els.safetyQuipBtn.classList.toggle('is-hidden', !isFunniest);
+            this.els.safetyQuipBtn.disabled = disabled;
 
             if (cr.titleSubmitted && cr.titleText)
             {
@@ -759,8 +1034,11 @@ export class PlayerGameView
             this.els.savedBox.classList.add('is-hidden');
             this.els.voteStage.classList.remove('is-hidden');
 
+            this._isFunniestVote = isFunniest;
+            this._isVotePaused = disabled;
+
             this.els.maxPointsText.textContent = isFunniest
-                ? `+${SCAMMERS_POINTS.fooledPlayer} pts / vote`
+                ? 'Drag Best (top) → Worst (bottom)'
                 : `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
 
             if (!isFunniest && me.isExactPart1)
@@ -772,9 +1050,6 @@ export class PlayerGameView
 
             this.els.exactSitOutBox.classList.add('is-hidden');
             this.els.votePickerBox.classList.remove('is-hidden');
-            this.els.votePrompt.textContent = isFunniest
-                ? 'Tap the funniest title, then lock it in:'
-                : 'Tap the real Tori listing title, then lock it in:';
 
             const choices = Array.isArray(state.voteChoices) ? state.voteChoices : [];
             if (choices.length === 0)
@@ -787,6 +1062,73 @@ export class PlayerGameView
             }
 
             const isLocked = Boolean(cr.voteLocked);
+            this._isVoteLocked = isLocked;
+
+            if (isFunniest)
+            {
+                this.els.votePrompt.textContent = isLocked
+                    ? 'Your ranking (best to worst):'
+                    : 'Drag from best (top) to worst (bottom), then lock in:';
+
+                const signature = [...choices].map((c) => `${c.id}:${c.text}`).sort().join('|');
+                const shouldBuildDom = !this._dragState && (
+                    this._rankedChoicesSignature !== signature
+                    || this._rankedVoteOrder.length !== choices.length
+                    || (isLocked && this._lastVoteRenderKey !== `locked:${(cr.voteOrder || []).join(',')}`)
+                );
+
+                if (shouldBuildDom)
+                {
+                    this._rankedChoicesSignature = signature;
+                    const byId = new Map(choices.map((c) => [c.id, c]));
+                    let ordered;
+                    if (isLocked && Array.isArray(cr.voteOrder) && cr.voteOrder.length > 0)
+                    {
+                        ordered = cr.voteOrder.map((id) => byId.get(id)).filter(Boolean);
+                        for (const c of choices)
+                        {
+                            if (!ordered.some((o) => o.id === c.id)) ordered.push(c);
+                        }
+                        this._lastVoteRenderKey = `locked:${ordered.map((c) => c.id).join(',')}`;
+                    }
+                    else
+                    {
+                        ordered = choices;
+                        this._lastVoteRenderKey = `ranked:${signature}`;
+                    }
+
+                    this._rankedVoteOrder = ordered.map((c) => c.id);
+                    this.els.voteChoicesList.innerHTML = ordered.map((c) => `
+                        <div class="tori-rank-vote-card ${isLocked ? 'is-locked' : ''}" data-rank-card="${escapeHtml(c.id)}">
+                            <span class="tori-rank-drag-handle" aria-hidden="true">⋮⋮</span>
+                            <span class="tori-rank-pos-badge" data-rank-badge>#1</span>
+                            <span class="tori-rank-card-text">${escapeHtml(c.text)}</span>
+                            <div class="tori-rank-nudge-group">
+                                <button type="button" class="tori-rank-nudge-btn" data-rank-move="-1" aria-label="Move up">▲</button>
+                                <button type="button" class="tori-rank-nudge-btn" data-rank-move="1" aria-label="Move down">▼</button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+
+                if (!this._dragState)
+                {
+                    this._refreshRankCardBadges();
+                }
+
+                this.els.lockVoteBtn.textContent = 'Lock In Ranking';
+                this.els.lockVoteBtn.classList.toggle('is-hidden', isLocked);
+                this.els.lockVoteBtn.disabled = disabled || isLocked || this._rankedVoteOrder.length === 0;
+                this.els.voteLockedBanner.classList.toggle('is-hidden', !isLocked);
+                if (isLocked)
+                {
+                    this.els.voteLockedText.textContent = 'Ranking locked in — waiting for others!';
+                }
+                return;
+            }
+
+            // Single-pick mode ('real_title')
+            this.els.votePrompt.textContent = 'Tap the real Tori listing title, then lock it in:';
             const serverSelected = cr.voteChoiceId || cr.draftVoteChoiceId || null;
             if (isLocked || (!this._selectedVoteChoiceId && serverSelected))
             {
@@ -816,6 +1158,7 @@ export class PlayerGameView
                 }).join('');
             }
 
+            this.els.lockVoteBtn.textContent = 'Lock In Vote';
             this.els.lockVoteBtn.classList.toggle('is-hidden', isLocked);
             this.els.lockVoteBtn.disabled = disabled || isLocked || !activeSelectedId;
             this.els.voteLockedBanner.classList.toggle('is-hidden', !isLocked);
@@ -905,11 +1248,19 @@ export class PlayerGameView
             {
                 if (res.submittedTitle)
                 {
-                    const voterNames = res.fooledVoterNames || [];
-                    const voteWord = voterNames.length === 1 ? 'vote' : 'votes';
-                    part1Detail = voterNames.length > 0
-                        ? `“${escapeHtml(res.submittedTitle)}” — Got ${voterNames.length} ${voteWord}: ${escapeHtml(voterNames.join(', '))}`
-                        : `“${escapeHtml(res.submittedTitle)}” — Got no votes`;
+                    const quipTag = res.usedSafetyQuip ? ' • ⚡ SafetyQuip (½ pts)' : '';
+                    if (res.rankedPlacement != null)
+                    {
+                        const tieTag = res.rankedIsTied ? ' (tie)' : '';
+                        const avgTag = res.rankedAvgRank != null
+                            ? ` • Avg #${Number(res.rankedAvgRank).toFixed(1)}`
+                            : '';
+                        part1Detail = `“${escapeHtml(res.submittedTitle)}” — Ranked #${res.rankedPlacement}${tieTag} of ${res.rankedTotalChoices}${avgTag}${quipTag}`;
+                    }
+                    else
+                    {
+                        part1Detail = `“${escapeHtml(res.submittedTitle)}” — No votes${quipTag}`;
+                    }
                     part1Pts = res.bluffPoints;
                 }
             }
@@ -934,7 +1285,7 @@ export class PlayerGameView
                 if (res.votedTitle)
                 {
                     const authors = (res.votedAuthorNames || []).join(' & ');
-                    part2Detail = `Voted for “${escapeHtml(res.votedTitle)}” by ${escapeHtml(authors || 'another player')}`;
+                    part2Detail = `Top pick (#1): “${escapeHtml(res.votedTitle)}” by ${escapeHtml(authors || 'another player')}`;
                 }
             }
             else if (res.isExactGuess)
@@ -1058,8 +1409,15 @@ export class PlayerGameView
                 {
                     if (h.submittedTitle)
                     {
-                        const votes = h.fooledCount || 0;
-                        summaryParts.push(`Got ${votes} ${votes === 1 ? 'vote' : 'votes'}`);
+                        if (h.rankedPlacement != null)
+                        {
+                            const avgPart = h.rankedAvgRank != null ? ` (Avg #${Number(h.rankedAvgRank).toFixed(1)})` : '';
+                            summaryParts.push(`Ranked #${h.rankedPlacement}/${h.rankedTotalChoices}${avgPart}`);
+                        }
+                        else
+                        {
+                            summaryParts.push('No votes');
+                        }
                     }
                     else
                     {

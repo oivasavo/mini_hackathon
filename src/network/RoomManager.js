@@ -472,6 +472,19 @@ export class RoomManager
         });
     }
 
+    submitSafetyQuip ()
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SUBMIT_SAFETY_QUIP',
+            code: this.code,
+            playerId: this.localPlayerId
+        });
+    }
+
     setDraftVote (choiceId)
     {
         if (this.role !== 'player' || !this.code || !this.localPlayerId)
@@ -497,6 +510,34 @@ export class RoomManager
             code: this.code,
             playerId: this.localPlayerId,
             choiceId
+        });
+    }
+
+    setDraftVoteOrder (order)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'DRAFT_VOTE_ORDER',
+            code: this.code,
+            playerId: this.localPlayerId,
+            order
+        });
+    }
+
+    lockVoteOrder (order)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'LOCK_VOTE_ORDER',
+            code: this.code,
+            playerId: this.localPlayerId,
+            order
         });
     }
 
@@ -958,6 +999,10 @@ export class RoomManager
                 {
                     this.engine.submitTitle(msg.playerId || boundPlayerId, msg.title);
                 }
+                else if (msg.type === 'SUBMIT_SAFETY_QUIP')
+                {
+                    this.engine.submitSafetyQuip(msg.playerId || boundPlayerId);
+                }
                 else if (msg.type === 'DRAFT_VOTE')
                 {
                     this.engine.setDraftVote(msg.playerId || boundPlayerId, msg.choiceId);
@@ -965,6 +1010,14 @@ export class RoomManager
                 else if (msg.type === 'LOCK_VOTE')
                 {
                     this.engine.lockVote(msg.playerId || boundPlayerId, msg.choiceId);
+                }
+                else if (msg.type === 'DRAFT_VOTE_ORDER')
+                {
+                    this.engine.setDraftVoteOrder(msg.playerId || boundPlayerId, msg.order);
+                }
+                else if (msg.type === 'LOCK_VOTE_ORDER')
+                {
+                    this.engine.lockVoteOrder(msg.playerId || boundPlayerId, msg.order);
                 }
                 else if (msg.type === 'LEAVE')
                 {
@@ -1088,6 +1141,10 @@ export class RoomManager
             {
                 this.engine.submitTitle(msg.playerId, msg.title);
             }
+            else if (msg.type === 'SUBMIT_SAFETY_QUIP')
+            {
+                this.engine.submitSafetyQuip(msg.playerId);
+            }
             else if (msg.type === 'DRAFT_VOTE')
             {
                 this.engine.setDraftVote(msg.playerId, msg.choiceId);
@@ -1095,6 +1152,14 @@ export class RoomManager
             else if (msg.type === 'LOCK_VOTE')
             {
                 this.engine.lockVote(msg.playerId, msg.choiceId);
+            }
+            else if (msg.type === 'DRAFT_VOTE_ORDER')
+            {
+                this.engine.setDraftVoteOrder(msg.playerId, msg.order);
+            }
+            else if (msg.type === 'LOCK_VOTE_ORDER')
+            {
+                this.engine.lockVoteOrder(msg.playerId, msg.order);
             }
             else if (msg.type === 'LEAVE')
             {
