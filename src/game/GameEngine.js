@@ -11,7 +11,9 @@ import {
     DEFAULT_SCAMMERS_TASK,
     SCAMMERS_POINTS,
     buildVotingChoices,
+    calculateRankedFunniestScores,
     calculateScammersRoundScores,
+    extractSafetyQuipTitle,
     isValidGameMode,
     isValidScammersTask,
     sanitizeSubmittedTitle
@@ -55,12 +57,51 @@ function createEmptyRoundGuesses() {
         // Scammers' Titles fields
         titleText: '',
         titleSubmitted: false,
+        usedSafetyQuip: false,
         draftTitle: '',
         isExactPart1: false,
         voteChoiceId: null,
+        voteOrder: null,
         voteLocked: false,
-        draftVoteChoiceId: null
+        draftVoteChoiceId: null,
+        draftVoteOrder: null
     };
+}
+
+function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+/**
+ * Assigns standard competition ranks (1, 1, 3) and `isTied` flags
+ * to an array already sorted descending by totalPoints.
+ */
+function assignCompetitionRanks(sortedItems) {
+    const countByPoints = new Map();
+    for (const item of sortedItems) {
+        const pts = item.totalPoints ?? 0;
+        countByPoints.set(pts, (countByPoints.get(pts) || 0) + 1);
+    }
+
+    let prevPoints = null;
+    let currentRank = 0;
+    return sortedItems.map((item, idx) => {
+        const pts = item.totalPoints ?? 0;
+        if (pts !== prevPoints) {
+            currentRank = idx + 1;
+            prevPoints = pts;
+        }
+        return {
+            ...item,
+            rank: currentRank,
+            isTied: (countByPoints.get(pts) || 0) > 1
+        };
+    });
 }
 
 function sanitizePlayerName(rawName) {
@@ -675,7 +716,7 @@ export class GameEngine {
         return true;
     }
 
-    submitTitle(playerId, rawText) {
+    submitTitle(playerId, rawText, { isSafetyQuip = false } = {}) {
         if (this.phase !== 'write' || this.paused) {
             return false;
         }
@@ -692,7 +733,111 @@ export class GameEngine {
 
         player.currentRound.titleText = text;
         player.currentRound.titleSubmitted = true;
+        player.currentRound.usedSafetyQuip = Boolean(isSafetyQuip);
         player.currentRound.draftTitle = '';
+
+        if (!this._checkAllGuessedEndPart()) {
+            this._notify();
+        }
+        return true;
+    }
+
+    submitSafetyQuip(playerId) {
+        if (
+            this.phase !== 'write'
+            || this.paused
+            || this.gameMode !== 'scammers_titles'
+            || this.scammersTask !== 'funniest'
+        ) {
+            return false;
+        }
+
+        const listing = this.getCurrentListing();
+        const text = extractSafetyQuipTitle(listing);
+        if (!text) {
+            return false;
+        }
+
+        return this.submitTitle(playerId, text, { isSafetyQuip: true });
+    }
+
+    _normalizePlayerVoteOrder(playerId, rawOrder) {
+        const votableIds = this.roundChoices
+            .filter((c) => !c.authorIds.includes(playerId))
+            .map((c) => c.id);
+        const votableSet = new Set(votableIds);
+        const seen = new Set();
+        const normalized = [];
+
+        if (Array.isArray(rawOrder)) {
+            for (const id of rawOrder) {
+                if (votableSet.has(id) && !seen.has(id)) {
+                    seen.add(id);
+                    normalized.push(id);
+                }
+            }
+        }
+
+        for (const id of votableIds) {
+            if (!seen.has(id)) {
+                seen.add(id);
+                normalized.push(id);
+            }
+        }
+
+        return normalized;
+    }
+
+    setDraftVoteOrder(playerId, rawOrder) {
+        if (
+            this.phase !== 'vote'
+            || this.paused
+            || this.gameMode !== 'scammers_titles'
+            || this.scammersTask !== 'funniest'
+        ) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player || player.currentRound.voteLocked) {
+            return false;
+        }
+
+        const normalized = this._normalizePlayerVoteOrder(player.id, rawOrder);
+        if (normalized.length === 0) {
+            return false;
+        }
+
+        player.currentRound.draftVoteOrder = normalized;
+        return true;
+    }
+
+    lockVoteOrder(playerId, rawOrder) {
+        if (
+            this.phase !== 'vote'
+            || this.paused
+            || this.gameMode !== 'scammers_titles'
+            || this.scammersTask !== 'funniest'
+        ) {
+            return false;
+        }
+
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player) {
+            return false;
+        }
+
+        const sourceOrder = Array.isArray(rawOrder) && rawOrder.length > 0
+            ? rawOrder
+            : player.currentRound.draftVoteOrder;
+        const normalized = this._normalizePlayerVoteOrder(player.id, sourceOrder);
+        if (normalized.length === 0) {
+            return false;
+        }
+
+        player.currentRound.voteOrder = normalized;
+        player.currentRound.draftVoteOrder = normalized;
+        player.currentRound.voteLocked = true;
 
         if (!this._checkAllGuessedEndPart()) {
             this._notify();
@@ -821,6 +966,17 @@ export class GameEngine {
             player.currentRound.draft = null;
             player.currentRound.draftTitle = '';
             player.currentRound.draftVoteChoiceId = null;
+            player.currentRound.draftVoteOrder = null;
+        }
+    }
+
+    _initRankedVoteOrders() {
+        for (const player of this.players) {
+            const votableIds = this.roundChoices
+                .filter((c) => !c.authorIds.includes(player.id))
+                .map((c) => c.id);
+            player.currentRound.draftVoteOrder = shuffleArray(votableIds);
+            player.currentRound.voteOrder = null;
         }
     }
 
@@ -832,6 +988,10 @@ export class GameEngine {
 
         if (this._isGuessingPhase()) {
             this._clearAllDrafts();
+        }
+
+        if (phaseName === 'vote' && this.gameMode === 'scammers_titles' && this.scammersTask === 'funniest') {
+            this._initRankedVoteOrders();
         }
 
         const durationSec = customDurationSec !== null
@@ -964,9 +1124,19 @@ export class GameEngine {
         }
 
         if (this.phase === 'vote') {
+            const isFunniest = this.scammersTask === 'funniest';
             for (const player of this.players) {
                 const cr = player.currentRound;
-                if (!this.exactGuesserIds.has(player.id) && !cr.voteLocked && cr.draftVoteChoiceId) {
+                if (isFunniest) {
+                    if (!cr.voteLocked && Array.isArray(cr.draftVoteOrder) && cr.draftVoteOrder.length > 0) {
+                        const normalized = this._normalizePlayerVoteOrder(player.id, cr.draftVoteOrder);
+                        if (normalized.length > 0) {
+                            cr.voteOrder = normalized;
+                            cr.voteLocked = true;
+                        }
+                    }
+                }
+                else if (!this.exactGuesserIds.has(player.id) && !cr.voteLocked && cr.draftVoteChoiceId) {
                     const validChoice = this.roundChoices.find(
                         (c) => c.id === cr.draftVoteChoiceId && !c.authorIds.includes(player.id)
                     );
@@ -1073,6 +1243,7 @@ export class GameEngine {
         }
 
         roundRows.sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+        const rankedRoundRows = assignCompetitionRanks(roundRows);
 
         this.lastRoundSummary = {
             gameMode: 'price',
@@ -1082,7 +1253,7 @@ export class GameEngine {
             closestBonus: this.closestBonus,
             listing: listing ? { ...listing } : null,
             actualPrice,
-            results: roundRows
+            results: rankedRoundRows
         };
 
         this._notify();
@@ -1103,12 +1274,23 @@ export class GameEngine {
 
         const listing = this.getCurrentListing();
         const playerById = new Map(this.players.map((p) => [p.id, p]));
-        const scoreByPlayerId = calculateScammersRoundScores(
-            this.players,
-            this.roundChoices,
-            this.exactGuesserIds,
-            { task: this.scammersTask }
-        );
+        const isFunniest = this.scammersTask === 'funniest';
+
+        let scoreByPlayerId;
+        let rankedStats = null;
+        if (isFunniest) {
+            const rankedOut = calculateRankedFunniestScores(this.players, this.roundChoices);
+            scoreByPlayerId = rankedOut.scoresByPlayerId;
+            rankedStats = rankedOut.rankedStats;
+        }
+        else {
+            scoreByPlayerId = calculateScammersRoundScores(
+                this.players,
+                this.roundChoices,
+                this.exactGuesserIds,
+                { task: this.scammersTask }
+            );
+        }
 
         const roundRows = [];
 
@@ -1124,6 +1306,7 @@ export class GameEngine {
                 category: listing ? listing.category : '',
                 image: listing ? listing.image : null,
                 submittedTitle: score.submittedTitle,
+                usedSafetyQuip: Boolean(score.usedSafetyQuip),
                 isExactGuess: score.isExactGuess,
                 exactPoints: score.exactPoints,
                 voteChoiceId: score.voteChoiceId,
@@ -1134,6 +1317,11 @@ export class GameEngine {
                 fooledVoterNames: [...score.fooledVoterNames],
                 fooledCount: score.fooledCount,
                 bluffPoints: score.bluffPoints,
+                rankedPlacement: score.rankedPlacement ?? null,
+                rankedTotalChoices: score.rankedTotalChoices ?? 0,
+                rankedAvgRank: score.rankedAvgRank ?? null,
+                rankedIsTied: Boolean(score.rankedIsTied),
+                topPickCount: score.topPickCount ?? 0,
                 pointsEarned: score.totalPoints,
                 totalPointsAfter: player.totalPoints
             };
@@ -1152,52 +1340,70 @@ export class GameEngine {
         }
 
         roundRows.sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+        const rankedRoundRows = assignCompetitionRanks(roundRows);
 
-        const votersByChoiceId = new Map();
-        for (const choice of this.roundChoices) {
-            votersByChoiceId.set(choice.id, []);
+        let revealedChoices;
+        if (isFunniest && rankedStats) {
+            revealedChoices = rankedStats.map((st) => {
+                const authors = st.choice.authorIds
+                    .map((aid) => playerById.get(aid))
+                    .filter(Boolean)
+                    .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }));
+                return {
+                    id: st.choice.id,
+                    text: st.choice.text,
+                    isReal: false,
+                    authors,
+                    voters: st.topPickVoters,
+                    voteCount: st.voteCount,
+                    avgRank: st.avgRank,
+                    placement: st.placement,
+                    isTiedPlacement: st.isTiedPlacement,
+                    isSafetyQuip: Boolean(st.isSafetyQuip),
+                    allSafetyQuip: Boolean(st.allSafetyQuip),
+                    fullPointsEach: st.pointsEach,
+                    bluffPointsEach: st.displayPointsEach,
+                    isTopVoted: st.isTopVoted
+                };
+            });
         }
-        for (const player of this.players) {
-            const score = scoreByPlayerId.get(player.id);
-            if (!score.isExactGuess && score.voteChoiceId && votersByChoiceId.has(score.voteChoiceId)) {
-                votersByChoiceId.get(score.voteChoiceId).push({
-                    id: player.id,
-                    name: player.name,
-                    characterId: player.characterId
-                });
+        else {
+            const votersByChoiceId = new Map();
+            for (const choice of this.roundChoices) {
+                votersByChoiceId.set(choice.id, []);
             }
-        }
-
-        const isFunniest = this.scammersTask === 'funniest';
-        const revealedChoices = this.roundChoices.map((choice) => {
-            const authors = choice.authorIds
-                .map((aid) => playerById.get(aid))
-                .filter(Boolean)
-                .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }));
-            const voters = votersByChoiceId.get(choice.id) || [];
-            return {
-                id: choice.id,
-                text: choice.text,
-                isReal: Boolean(choice.isReal),
-                authors,
-                voters,
-                bluffPointsEach: choice.isReal ? 0 : voters.length * SCAMMERS_POINTS.fooledPlayer,
-                isTopVoted: false
-            };
-        });
-
-        revealedChoices.sort((a, b) => {
-            if (a.isReal !== b.isReal) return a.isReal ? -1 : 1;
-            return b.voters.length - a.voters.length;
-        });
-
-        if (isFunniest && revealedChoices.length > 0) {
-            const maxVotes = Math.max(0, ...revealedChoices.map((c) => c.voters.length));
-            if (maxVotes > 0) {
-                for (const c of revealedChoices) {
-                    c.isTopVoted = c.voters.length === maxVotes;
+            for (const player of this.players) {
+                const score = scoreByPlayerId.get(player.id);
+                if (!score.isExactGuess && score.voteChoiceId && votersByChoiceId.has(score.voteChoiceId)) {
+                    votersByChoiceId.get(score.voteChoiceId).push({
+                        id: player.id,
+                        name: player.name,
+                        characterId: player.characterId
+                    });
                 }
             }
+
+            revealedChoices = this.roundChoices.map((choice) => {
+                const authors = choice.authorIds
+                    .map((aid) => playerById.get(aid))
+                    .filter(Boolean)
+                    .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }));
+                const voters = votersByChoiceId.get(choice.id) || [];
+                return {
+                    id: choice.id,
+                    text: choice.text,
+                    isReal: Boolean(choice.isReal),
+                    authors,
+                    voters,
+                    bluffPointsEach: choice.isReal ? 0 : voters.length * SCAMMERS_POINTS.fooledPlayer,
+                    isTopVoted: false
+                };
+            });
+
+            revealedChoices.sort((a, b) => {
+                if (a.isReal !== b.isReal) return a.isReal ? -1 : 1;
+                return b.voters.length - a.voters.length;
+            });
         }
 
         const exactGuessers = isFunniest
@@ -1219,7 +1425,7 @@ export class GameEngine {
             listing: listing ? { ...listing } : null,
             revealedChoices,
             exactGuessers,
-            results: roundRows
+            results: rankedRoundRows
         };
 
         this._notify();
@@ -1300,6 +1506,7 @@ export class GameEngine {
             let voteCorrectCount = 0;
             let totalBluffPts = 0;
             let totalFooled = 0;
+            let firstPlaceCount = 0;
 
             for (const entry of player.history) {
                 if (entry.isExactGuess) {
@@ -1310,8 +1517,36 @@ export class GameEngine {
                 }
                 totalBluffPts += entry.bluffPoints || 0;
                 totalFooled += entry.fooledCount || 0;
+                if (entry.rankedPlacement === 1 && entry.bluffPoints > 0) {
+                    firstPlaceCount += 1;
+                }
 
-                if (entry.fooledCount > 0 && entry.submittedTitle) {
+                if (isFunniest) {
+                    if (entry.bluffPoints > 0 && entry.submittedTitle) {
+                        const candidate = {
+                            playerName: player.name,
+                            characterId: player.characterId,
+                            roundNumber: entry.roundNumber,
+                            headline: entry.headline,
+                            image: entry.image || null,
+                            fakeTitle: entry.submittedTitle,
+                            fooledCount: entry.topPickCount || 0,
+                            rankedAvgRank: entry.rankedAvgRank,
+                            rankedPlacement: entry.rankedPlacement,
+                            bluffPoints: entry.bluffPoints
+                        };
+                        const bestAvg = bestBluff?.rankedAvgRank ?? Infinity;
+                        const candAvg = candidate.rankedAvgRank ?? Infinity;
+                        if (
+                            !bestBluff
+                            || candidate.bluffPoints > bestBluff.bluffPoints
+                            || (candidate.bluffPoints === bestBluff.bluffPoints && candAvg < bestAvg)
+                        ) {
+                            bestBluff = candidate;
+                        }
+                    }
+                }
+                else if (entry.fooledCount > 0 && entry.submittedTitle) {
                     const candidate = {
                         playerName: player.name,
                         characterId: player.characterId,
@@ -1332,17 +1567,19 @@ export class GameEngine {
                 }
             }
 
-            if (isFunniest && totalFooled > 0) {
+            if (isFunniest && (firstPlaceCount > 0 || totalFooled > 0 || player.totalPoints > 0)) {
                 const candidate = {
                     playerName: player.name,
                     characterId: player.characterId,
+                    firstPlaceCount,
                     totalVotes: totalFooled,
                     totalPoints: player.totalPoints
                 };
                 if (
                     !crowdFavorite
-                    || candidate.totalVotes > crowdFavorite.totalVotes
-                    || (candidate.totalVotes === crowdFavorite.totalVotes && candidate.totalPoints > crowdFavorite.totalPoints)
+                    || candidate.firstPlaceCount > crowdFavorite.firstPlaceCount
+                    || (candidate.firstPlaceCount === crowdFavorite.firstPlaceCount && candidate.totalVotes > crowdFavorite.totalVotes)
+                    || (candidate.firstPlaceCount === crowdFavorite.firstPlaceCount && candidate.totalVotes === crowdFavorite.totalVotes && candidate.totalPoints > crowdFavorite.totalPoints)
                 ) {
                     crowdFavorite = candidate;
                 }
@@ -1386,10 +1623,11 @@ export class GameEngine {
             headline: item?.headline || `Round ${idx + 1}`
         }));
 
-        const ranked = [...this.players]
+        const sorted = [...this.players]
             .sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+        const ranked = assignCompetitionRanks(sorted);
 
-        const series = ranked.map((p, idx) => {
+        const series = ranked.map((p) => {
             const byRound = new Map();
             for (const entry of p.history) {
                 byRound.set(entry.roundNumber, entry);
@@ -1417,7 +1655,8 @@ export class GameEngine {
             }
 
             return {
-                rank: idx + 1,
+                rank: p.rank,
+                isTied: p.isTied,
                 id: p.id,
                 name: p.name,
                 characterId: p.characterId,
@@ -1533,20 +1772,21 @@ export class GameEngine {
     }
 
     _getRankedPlayers() {
-        return [...this.players]
-            .sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name))
-            .map((p, index) => ({
-                rank: index + 1,
-                id: p.id,
-                name: p.name,
-                characterId: p.characterId,
-                totalPoints: p.totalPoints,
-                connected: p.connected,
-                hasGuessed: this._hasGuessedCurrentPart(p),
-                isExactPart1: this.exactGuesserIds.has(p.id),
-                isEligible: this._isPlayerEligibleForCurrentPhase(p),
-                lastRoundPoints: p.lastRoundResult ? p.lastRoundResult.pointsEarned : 0
-            }));
+        const sorted = [...this.players]
+            .sort((a, b) => b.totalPoints - a.totalPoints || a.name.localeCompare(b.name));
+        return assignCompetitionRanks(sorted).map((p) => ({
+            rank: p.rank,
+            isTied: p.isTied,
+            id: p.id,
+            name: p.name,
+            characterId: p.characterId,
+            totalPoints: p.totalPoints,
+            connected: p.connected,
+            hasGuessed: this._hasGuessedCurrentPart(p),
+            isExactPart1: this.exactGuesserIds.has(p.id),
+            isEligible: this._isPlayerEligibleForCurrentPhase(p),
+            lastRoundPoints: p.lastRoundResult ? p.lastRoundResult.pointsEarned : 0
+        }));
     }
 
     getHostView(meta = {}) {
@@ -1600,11 +1840,28 @@ export class GameEngine {
         const isWaiting = this.phase === 'waiting';
         const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
         const isExactPart1 = player ? this.exactGuesserIds.has(player.id) : false;
-        const voteChoices = (this.phase === 'vote' && player && !isExactPart1)
-            ? this.roundChoices
-                .filter((c) => !c.authorIds.includes(player.id))
-                .map((c) => ({ id: c.id, text: c.text }))
-            : null;
+        let voteChoices = null;
+        if (this.phase === 'vote' && player && !isExactPart1) {
+            const votable = this.roundChoices.filter((c) => !c.authorIds.includes(player.id));
+            if (this.gameMode === 'scammers_titles' && this.scammersTask === 'funniest') {
+                // Ensure every player has their own independently randomized initial order
+                if (!Array.isArray(player.currentRound.draftVoteOrder) || player.currentRound.draftVoteOrder.length === 0) {
+                    player.currentRound.draftVoteOrder = shuffleArray(votable.map((c) => c.id));
+                }
+                const orderIds = this._normalizePlayerVoteOrder(
+                    player.id,
+                    player.currentRound.voteOrder || player.currentRound.draftVoteOrder
+                );
+                const byId = new Map(votable.map((c) => [c.id, c]));
+                voteChoices = orderIds
+                    .map((id) => byId.get(id))
+                    .filter(Boolean)
+                    .map((c) => ({ id: c.id, text: c.text }));
+            }
+            else {
+                voteChoices = votable.map((c) => ({ id: c.id, text: c.text }));
+            }
+        }
 
         return {
             role: 'player',

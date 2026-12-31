@@ -220,10 +220,12 @@ export class LobbyUI
         if (state && state.role === 'host')
         {
             this.listingStreams.start();
+            soundFX.startBackgroundMusic();
         }
         else
         {
             this.listingStreams.stopSpawning();
+            soundFX.stopBackgroundMusic();
         }
     }
 
@@ -254,6 +256,7 @@ export class LobbyUI
                             </svg>
                             <span data-el="headerStatusText">Lobby</span>
                         </span>
+                        <button type="button" class="tori-header-btn" data-el="muteBtn" aria-label="Toggle sound">🔊</button>
                     </div>
                 </div>
             </header>
@@ -697,6 +700,7 @@ export class LobbyUI
             bannerSubtitle: q('[data-el="bannerSubtitle"]'),
             alert: q('[data-el="alert"]'),
             headerStatusText: q('[data-el="headerStatusText"]'),
+            muteBtn: q('[data-el="muteBtn"]'),
 
             viewHome: q('[data-view="home"]'),
             viewJoin: q('[data-view="join"]'),
@@ -808,6 +812,11 @@ export class LobbyUI
     _bindDomEvents ()
     {
         this.els.brandLogo.addEventListener('click', () => this._handleGoHome());
+        this.els.muteBtn.addEventListener('click', () =>
+        {
+            const muted = soundFX.toggleMute();
+            this.els.muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
 
         this.els.nameInput.addEventListener('input', () =>
         {
@@ -1799,10 +1808,12 @@ export class LobbyUI
         this.els.viewHome.classList.toggle('is-hidden', viewName !== 'home');
         this.els.viewJoin.classList.toggle('is-hidden', viewName !== 'join');
         this.els.viewWaiting.classList.toggle('is-hidden', viewName !== 'waiting');
+        this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
 
         if (viewName === 'home' || viewName === 'join')
         {
             this.listingStreams.start();
+            soundFX.startBackgroundMusic();
         }
 
         if (viewName === 'home')
