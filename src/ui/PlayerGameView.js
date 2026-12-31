@@ -23,6 +23,14 @@ function escapeHtml (str)
         .replace(/"/g, '&quot;');
 }
 
+function replayImpactAnimation (el, className)
+{
+    if (!el) return;
+    el.classList.remove(className);
+    void el.offsetWidth;
+    el.classList.add(className);
+}
+
 export class PlayerGameView
 {
     constructor (mountTarget, roomManager, options = {})
@@ -35,6 +43,9 @@ export class PlayerGameView
 
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastAnimatedPhaseKey = null;
+        this._lastSavedStampKey = null;
+        this._lastResultsAnimKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
         this._rankedVoteOrder = [];
@@ -63,6 +74,9 @@ export class PlayerGameView
         this.els.guessingBody.classList.remove('is-vote-phase');
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
+        this._lastAnimatedPhaseKey = null;
+        this._lastSavedStampKey = null;
+        this._lastResultsAnimKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
         this._rankedVoteOrder = [];
@@ -94,7 +108,7 @@ export class PlayerGameView
         }
 
         this.show();
-        soundFX.stopBackgroundMusic();
+        soundFX.stopAllMusic();
 
         const me = state.me;
         this.els.playerName.textContent = me.name;
@@ -889,6 +903,13 @@ export class PlayerGameView
 
         const isScammers = state.gameMode === 'scammers_titles';
         const isFunniest = isScammers && state.scammersTask === 'funniest';
+        const animPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
+        const isNewVisualPhase = this._lastAnimatedPhaseKey !== animPhaseKey;
+        if (isNewVisualPhase)
+        {
+            this._lastAnimatedPhaseKey = animPhaseKey;
+            this._lastSavedStampKey = null;
+        }
 
         if (state.phase === 'countdown')
         {
@@ -920,12 +941,22 @@ export class PlayerGameView
                 this.els.countdownLabel.classList.add('tori-countdown-label--hero');
                 this.els.countdownNum.classList.add('is-hidden');
             }
+
+            if (isNewVisualPhase)
+            {
+                replayImpactAnimation(this.els.countdownBox, 'tori-anim-slam');
+            }
             return;
         }
 
         this.els.countdownBox.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-hidden');
         this.els.guessingBody.classList.toggle('is-vote-phase', state.phase === 'vote');
+
+        if (isNewVisualPhase)
+        {
+            replayImpactAnimation(this.els.guessingBody.querySelector('.tori-player-clue'), 'tori-anim-pop');
+        }
 
         const phaseKey = `${state.currentRound}-${state.phase}`;
         if (this._lastPhaseKey !== phaseKey)
@@ -1015,9 +1046,15 @@ export class PlayerGameView
 
             if (cr.titleSubmitted && cr.titleText)
             {
+                const stampKey = `write:${cr.titleText}`;
                 this.els.savedBox.classList.remove('is-hidden');
                 this.els.savedText.textContent = `Saved: “${cr.titleText}”`;
                 this.els.submitTitleLabel.textContent = 'Update Title';
+                if (this._lastSavedStampKey !== stampKey)
+                {
+                    this._lastSavedStampKey = stampKey;
+                    replayImpactAnimation(this.els.savedBox, 'tori-anim-stamp');
+                }
             }
             else
             {
@@ -1123,6 +1160,11 @@ export class PlayerGameView
                 if (isLocked)
                 {
                     this.els.voteLockedText.textContent = 'Ranking locked in — waiting for others!';
+                    if (this._lastSavedStampKey !== 'vote-ranked-locked')
+                    {
+                        this._lastSavedStampKey = 'vote-ranked-locked';
+                        replayImpactAnimation(this.els.voteLockedBanner, 'tori-anim-stamp');
+                    }
                 }
                 return;
             }
@@ -1200,9 +1242,15 @@ export class PlayerGameView
 
         if (savedVal !== null)
         {
+            const stampKey = `price:${state.phase}:${savedVal}`;
             this.els.savedBox.classList.remove('is-hidden');
             this.els.savedText.textContent = `Saved ${savedVal} €`;
             this.els.submitGuessLabel.textContent = 'Update';
+            if (this._lastSavedStampKey !== stampKey)
+            {
+                this._lastSavedStampKey = stampKey;
+                replayImpactAnimation(this.els.savedBox, 'tori-anim-stamp');
+            }
         }
         else
         {
@@ -1217,6 +1265,13 @@ export class PlayerGameView
         const isScammers = state.gameMode === 'scammers_titles' || res?.gameMode === 'scammers_titles';
         this.els.resRoundLabel.textContent = `${state.currentRound}/${state.totalRounds}`;
         this.els.resTotalPoints.textContent = `${me.totalPoints} pts`;
+
+        const resAnimKey = `res-${state.currentRound}`;
+        if (this._lastResultsAnimKey !== resAnimKey)
+        {
+            this._lastResultsAnimKey = resAnimKey;
+            replayImpactAnimation(this.els.resPointsEarned, 'tori-anim-score-pop');
+        }
 
         const autoSec = Math.max(0, state.timeRemainingSec ?? 0);
         this.els.resWaitingText.textContent = state.paused

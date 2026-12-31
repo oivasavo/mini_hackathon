@@ -47,8 +47,7 @@ const TIMER_ROWS_BY_MODE = {
     ]
 };
 
-function renderTimerRowHtml (row)
-{
+function renderTimerRowHtml(row) {
     const def = PHASE_DURATIONS_SEC[row.key] || 20;
     return `
         <div class="tori-timer-row">
@@ -86,14 +85,12 @@ function renderTimerRowHtml (row)
     `;
 }
 
-function formatEuro (value)
-{
+function formatEuro(value) {
     const n = Number.isFinite(value) ? Math.round(value) : 0;
     return `${n.toLocaleString('fi-FI')} €`;
 }
 
-function roundNiceEuro (raw, boundsMin, boundsMax)
-{
+function roundNiceEuro(raw, boundsMin, boundsMax) {
     let step = 1;
     if (raw >= 20000) step = 500;
     else if (raw >= 5000) step = 100;
@@ -105,10 +102,8 @@ function roundNiceEuro (raw, boundsMin, boundsMax)
     return Math.max(boundsMin, Math.min(boundsMax, rounded));
 }
 
-function priceToSliderStep (price, boundsMin, boundsMax)
-{
-    if (boundsMax <= boundsMin)
-    {
+function priceToSliderStep(price, boundsMin, boundsMax) {
+    if (boundsMax <= boundsMin) {
         return 0;
     }
     const clamped = Math.max(boundsMin, Math.min(boundsMax, price));
@@ -116,14 +111,11 @@ function priceToSliderStep (price, boundsMin, boundsMax)
     return Math.round(ratio * PRICE_SLIDER_STEPS);
 }
 
-function sliderStepToPrice (step, boundsMin, boundsMax)
-{
-    if (boundsMax <= boundsMin || step <= 0)
-    {
+function sliderStepToPrice(step, boundsMin, boundsMax) {
+    if (boundsMax <= boundsMin || step <= 0) {
         return boundsMin;
     }
-    if (step >= PRICE_SLIDER_STEPS)
-    {
+    if (step >= PRICE_SLIDER_STEPS) {
         return boundsMax;
     }
     const ratio = step / PRICE_SLIDER_STEPS;
@@ -131,10 +123,8 @@ function sliderStepToPrice (step, boundsMin, boundsMax)
     return roundNiceEuro(raw, boundsMin, boundsMax);
 }
 
-export class LobbyUI
-{
-    constructor (mountTarget, roomManager)
-    {
+export class LobbyUI {
+    constructor(mountTarget, roomManager) {
         this.mountTarget = typeof mountTarget === 'string'
             ? document.getElementById(mountTarget)
             : mountTarget;
@@ -172,72 +162,60 @@ export class LobbyUI
         );
         this._bindDomEvents();
 
-        try
-        {
+        try {
             const savedName = window.localStorage.getItem(STORAGE_NAME_KEY);
-            if (savedName)
-            {
+            if (savedName) {
                 this.els.nameInput.value = savedName.slice(0, 20);
             }
         }
-        catch (_)
-        {
+        catch (_) {
             // Ignore storage restrictions
         }
 
         this._showView('home');
 
         const urlRoomCode = parseRoomCodeFromUrl();
-        if (urlRoomCode)
-        {
+        if (urlRoomCode) {
             this._setInvitedRoom(urlRoomCode);
         }
     }
 
-    showHome (noticeMessage = '')
-    {
+    showHome(noticeMessage = '') {
         this.els.root.classList.remove('is-hidden');
         this.els.closeConfirmModal.classList.add('is-hidden');
         this.els.qrModal.classList.add('is-hidden');
         this._clearInvitedRoom();
         this._showView('home');
-        if (noticeMessage)
-        {
+        if (noticeMessage) {
             this._setAlert(noticeMessage, 'info');
         }
-        else
-        {
+        else {
             this._clearAlert();
         }
     }
 
-    showWaiting (state)
-    {
+    showWaiting(state) {
         this.els.root.classList.remove('is-hidden');
         this._renderWaitingRoom(state);
         this._showView('waiting');
 
-        if (state && state.role === 'host')
-        {
+        if (state && state.role === 'host') {
             this.listingStreams.start();
-            soundFX.startBackgroundMusic();
+            soundFX.startLobbyMusic();
         }
-        else
-        {
+        else {
             this.listingStreams.stopSpawning();
-            soundFX.stopBackgroundMusic();
+            soundFX.stopAllMusic();
         }
     }
 
-    hide ()
-    {
+    hide() {
         this.els.root.classList.add('is-hidden');
         this.els.qrModal.classList.add('is-hidden');
         this.listingStreams.clear();
     }
 
-    _renderShell ()
-    {
+    _renderShell() {
         const root = document.createElement('div');
         root.className = 'tori-lobby';
         root.innerHTML = `
@@ -687,8 +665,7 @@ export class LobbyUI
         this.root = root;
     }
 
-    _cacheElements ()
-    {
+    _cacheElements() {
         const q = (selector) => this.root.querySelector(selector);
         this.els = {
             root: this.root,
@@ -809,42 +786,33 @@ export class LobbyUI
         };
     }
 
-    _bindDomEvents ()
-    {
+    _bindDomEvents() {
         this.els.brandLogo.addEventListener('click', () => this._handleGoHome());
-        this.els.muteBtn.addEventListener('click', () =>
-        {
+        this.els.muteBtn.addEventListener('click', () => {
             const muted = soundFX.toggleMute();
             this.els.muteBtn.textContent = muted ? '🔇' : '🔊';
         });
 
-        this.els.nameInput.addEventListener('input', () =>
-        {
+        this.els.nameInput.addEventListener('input', () => {
             this.els.nameInput.classList.remove('is-invalid');
             this._clearAlert();
-            try
-            {
+            try {
                 window.localStorage.setItem(STORAGE_NAME_KEY, this.els.nameInput.value.trim());
             }
-            catch (_)
-            {
+            catch (_) {
                 // Ignore
             }
         });
 
-        this.els.nameInput.addEventListener('keydown', (event) =>
-        {
-            if (event.key === 'Enter' && this.invitedRoomCode && this.currentView === 'home')
-            {
+        this.els.nameInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && this.invitedRoomCode && this.currentView === 'home') {
                 event.preventDefault();
                 this._handleJoinInvitedRoom();
             }
         });
 
-        this.els.cancelInviteBtn.addEventListener('click', () =>
-        {
-            if (this.busy)
-            {
+        this.els.cancelInviteBtn.addEventListener('click', () => {
+            if (this.busy) {
                 return;
             }
             this._clearAlert();
@@ -852,112 +820,91 @@ export class LobbyUI
         });
 
         this.els.createRoomBtn.addEventListener('click', () => this._handleCreateRoomAsHost());
-        this.els.openJoinBtn.addEventListener('click', () =>
-        {
-            if (this.invitedRoomCode)
-            {
+        this.els.openJoinBtn.addEventListener('click', () => {
+            if (this.invitedRoomCode) {
                 this._handleJoinInvitedRoom();
                 return;
             }
             this._handleOpenJoin();
         });
 
-        this.els.joinBackBtn.addEventListener('click', () =>
-        {
-            if (this.busy)
-            {
+        this.els.joinBackBtn.addEventListener('click', () => {
+            if (this.busy) {
                 return;
             }
             this._clearAlert();
             this._showView('home');
         });
 
-        this.els.codeInput.addEventListener('input', () =>
-        {
+        this.els.codeInput.addEventListener('input', () => {
             const digitsOnly = this.els.codeInput.value.replace(/\D/g, '').slice(0, 3);
-            if (this.els.codeInput.value !== digitsOnly)
-            {
+            if (this.els.codeInput.value !== digitsOnly) {
                 this.els.codeInput.value = digitsOnly;
             }
             this.els.codeInput.classList.remove('is-invalid');
             this._clearAlert();
         });
 
-        this.els.joinForm.addEventListener('submit', (event) =>
-        {
+        this.els.joinForm.addEventListener('submit', (event) => {
             event.preventDefault();
             this._handleJoinSubmit();
         });
 
-        for (const btn of this.els.gameModeButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.gameModeButtons) {
+            btn.addEventListener('click', () => {
                 const mode = btn.getAttribute('data-game-mode');
                 this.roomManager.setGameMode(mode);
             });
         }
 
-        this.els.scammersTaskCollapseBtn.addEventListener('click', () =>
-        {
+        this.els.scammersTaskCollapseBtn.addEventListener('click', () => {
             const isOpen = !this.els.scammersTaskPanel.classList.contains('is-hidden');
             this.els.scammersTaskPanel.classList.toggle('is-hidden', isOpen);
             this.els.scammersTaskCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
             this.els.scammersTaskChevron.textContent = isOpen ? '▾' : '▴';
         });
 
-        for (const btn of this.els.scammersTaskButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.scammersTaskButtons) {
+            btn.addEventListener('click', () => {
                 const task = btn.getAttribute('data-scammers-task');
                 this.roomManager.setScammersTask(task);
             });
         }
 
-        for (const btn of this.els.roundsButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.roundsButtons) {
+            btn.addEventListener('click', () => {
                 const count = Number(btn.getAttribute('data-round-count'));
                 this.roomManager.setTotalRounds(count);
             });
         }
 
-        this.els.scoringCollapseBtn.addEventListener('click', () =>
-        {
+        this.els.scoringCollapseBtn.addEventListener('click', () => {
             const isOpen = !this.els.scoringPanel.classList.contains('is-hidden');
             this.els.scoringPanel.classList.toggle('is-hidden', isOpen);
             this.els.scoringCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
             this.els.scoringChevron.textContent = isOpen ? '▾' : '▴';
         });
 
-        for (const btn of this.els.scoringButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.scoringButtons) {
+            btn.addEventListener('click', () => {
                 const mode = btn.getAttribute('data-scoring-mode');
                 this.roomManager.setScoringMode(mode);
             });
         }
 
-        this.els.closestBonusBtn.addEventListener('click', () =>
-        {
+        this.els.closestBonusBtn.addEventListener('click', () => {
             this.roomManager.toggleClosestBonus();
         });
 
-        this.els.timersCollapseBtn.addEventListener('click', () =>
-        {
+        this.els.timersCollapseBtn.addEventListener('click', () => {
             const isOpen = !this.els.timersPanel.classList.contains('is-hidden');
             this.els.timersPanel.classList.toggle('is-hidden', isOpen);
             this.els.timersCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
             this.els.timersChevron.textContent = isOpen ? '▾' : '▴';
         });
 
-        for (const btn of this.els.timerStepButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.timerStepButtons) {
+            btn.addEventListener('click', () => {
                 const key = btn.getAttribute('data-timer-key');
                 const delta = Number(btn.getAttribute('data-timer-step'));
                 const current = this._lastPhaseDurationsSec[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
@@ -966,34 +913,27 @@ export class LobbyUI
             });
         }
 
-        for (const inputEl of this.els.timerInputs)
-        {
+        for (const inputEl of this.els.timerInputs) {
             const key = inputEl.getAttribute('data-timer-input');
 
-            inputEl.addEventListener('input', () =>
-            {
+            inputEl.addEventListener('input', () => {
                 const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 3);
-                if (inputEl.value !== digitsOnly)
-                {
+                if (inputEl.value !== digitsOnly) {
                     inputEl.value = digitsOnly;
                 }
-                if (digitsOnly === '')
-                {
+                if (digitsOnly === '') {
                     return;
                 }
                 const parsed = Number.parseInt(digitsOnly, 10);
-                if (Number.isFinite(parsed) && parsed >= MIN_PHASE_DURATION_SEC && parsed <= MAX_PHASE_DURATION_SEC)
-                {
+                if (Number.isFinite(parsed) && parsed >= MIN_PHASE_DURATION_SEC && parsed <= MAX_PHASE_DURATION_SEC) {
                     this.roomManager.setPhaseDuration(key, parsed);
                 }
             });
 
-            inputEl.addEventListener('blur', () =>
-            {
+            inputEl.addEventListener('blur', () => {
                 const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 3);
                 const fallback = this._lastPhaseDurationsSec[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
-                if (digitsOnly === '')
-                {
+                if (digitsOnly === '') {
                     inputEl.value = String(fallback);
                     return;
                 }
@@ -1005,53 +945,44 @@ export class LobbyUI
                 this.roomManager.setPhaseDuration(key, clamped);
             });
 
-            inputEl.addEventListener('keydown', (event) =>
-            {
-                if (event.key === 'Enter')
-                {
+            inputEl.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
                     event.preventDefault();
                     inputEl.blur();
                 }
             });
         }
 
-        this.els.timersResetBtn.addEventListener('click', () =>
-        {
+        this.els.timersResetBtn.addEventListener('click', () => {
             this.roomManager.resetPhaseDurations();
         });
 
-        this.els.catCollapseBtn.addEventListener('click', () =>
-        {
+        this.els.catCollapseBtn.addEventListener('click', () => {
             const isOpen = !this.els.catPanel.classList.contains('is-hidden');
             this.els.catPanel.classList.toggle('is-hidden', isOpen);
             this.els.catCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
             this.els.catChevron.textContent = isOpen ? '▾' : '▴';
         });
 
-        for (const btn of this.els.catButtons)
-        {
-            btn.addEventListener('click', () =>
-            {
+        for (const btn of this.els.catButtons) {
+            btn.addEventListener('click', () => {
                 const category = btn.getAttribute('data-category');
                 this.roomManager.toggleCategory(category);
             });
         }
 
-        this.els.catAllBtn.addEventListener('click', () =>
-        {
+        this.els.catAllBtn.addEventListener('click', () => {
             this.roomManager.setAllCategories(true);
         });
 
-        this.els.priceCollapseBtn.addEventListener('click', () =>
-        {
+        this.els.priceCollapseBtn.addEventListener('click', () => {
             const isOpen = !this.els.pricePanel.classList.contains('is-hidden');
             this.els.pricePanel.classList.toggle('is-hidden', isOpen);
             this.els.priceCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
             this.els.priceChevron.textContent = isOpen ? '▾' : '▴';
         });
 
-        this.els.priceMinSlider.addEventListener('input', () =>
-        {
+        this.els.priceMinSlider.addEventListener('input', () => {
             const { boundsMin, boundsMax } = this._lastPriceRange;
             const maxStep = Number(this.els.priceMaxSlider.value);
             const step = Math.min(Number(this.els.priceMinSlider.value), maxStep);
@@ -1060,8 +991,7 @@ export class LobbyUI
             this.roomManager.setPriceRange(nextMin, undefined);
         });
 
-        this.els.priceMaxSlider.addEventListener('input', () =>
-        {
+        this.els.priceMaxSlider.addEventListener('input', () => {
             const { boundsMin, boundsMax } = this._lastPriceRange;
             const minStep = Number(this.els.priceMinSlider.value);
             const step = Math.max(Number(this.els.priceMaxSlider.value), minStep);
@@ -1070,60 +1000,47 @@ export class LobbyUI
             this.roomManager.setPriceRange(undefined, nextMax);
         });
 
-        const handlePriceInputTyping = (bound) =>
-        {
+        const handlePriceInputTyping = (bound) => {
             const inputEl = bound === 'min' ? this.els.priceMinInput : this.els.priceMaxInput;
             const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 7);
-            if (inputEl.value !== digitsOnly)
-            {
+            if (inputEl.value !== digitsOnly) {
                 inputEl.value = digitsOnly;
             }
-            if (digitsOnly === '')
-            {
+            if (digitsOnly === '') {
                 return;
             }
             const parsed = Number.parseInt(digitsOnly, 10);
-            if (!Number.isFinite(parsed))
-            {
+            if (!Number.isFinite(parsed)) {
                 return;
             }
-            if (bound === 'min' && parsed <= this._lastPriceRange.max)
-            {
+            if (bound === 'min' && parsed <= this._lastPriceRange.max) {
                 this.roomManager.setPriceRange(parsed, undefined);
             }
-            else if (bound === 'max' && parsed >= this._lastPriceRange.min)
-            {
+            else if (bound === 'max' && parsed >= this._lastPriceRange.min) {
                 this.roomManager.setPriceRange(undefined, parsed);
             }
         };
 
-        const commitPriceInput = (bound) =>
-        {
+        const commitPriceInput = (bound) => {
             const inputEl = bound === 'min' ? this.els.priceMinInput : this.els.priceMaxInput;
             const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 7);
-            if (digitsOnly === '')
-            {
-                if (bound === 'min')
-                {
+            if (digitsOnly === '') {
+                if (bound === 'min') {
                     this.roomManager.setPriceRange(null, undefined);
                 }
-                else
-                {
+                else {
                     this.roomManager.setPriceRange(undefined, null);
                 }
                 return;
             }
             const parsed = Number.parseInt(digitsOnly, 10);
-            if (!Number.isFinite(parsed))
-            {
+            if (!Number.isFinite(parsed)) {
                 return;
             }
-            if (bound === 'min')
-            {
+            if (bound === 'min') {
                 this.roomManager.setPriceRange(parsed, undefined);
             }
-            else
-            {
+            else {
                 this.roomManager.setPriceRange(undefined, parsed);
             }
         };
@@ -1132,59 +1049,46 @@ export class LobbyUI
         this.els.priceMaxInput.addEventListener('input', () => handlePriceInputTyping('max'));
         this.els.priceMinInput.addEventListener('blur', () => commitPriceInput('min'));
         this.els.priceMaxInput.addEventListener('blur', () => commitPriceInput('max'));
-        this.els.priceMinInput.addEventListener('keydown', (event) =>
-        {
-            if (event.key === 'Enter')
-            {
+        this.els.priceMinInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
                 event.preventDefault();
                 this.els.priceMinInput.blur();
             }
         });
-        this.els.priceMaxInput.addEventListener('keydown', (event) =>
-        {
-            if (event.key === 'Enter')
-            {
+        this.els.priceMaxInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
                 event.preventDefault();
                 this.els.priceMaxInput.blur();
             }
         });
 
-        this.els.priceResetBtn.addEventListener('click', () =>
-        {
+        this.els.priceResetBtn.addEventListener('click', () => {
             this.roomManager.resetPriceRange();
         });
 
         this.els.copyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.copyLinkBtn));
         this.els.ticketQrBtn.addEventListener('click', () => this._openQrModal());
         this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.qrModalCopyLinkBtn));
-        this.els.qrModalCloseBtn.addEventListener('click', () =>
-        {
+        this.els.qrModalCloseBtn.addEventListener('click', () => {
             this.els.qrModal.classList.add('is-hidden');
         });
-        this.els.qrModal.addEventListener('click', (event) =>
-        {
-            if (event.target === this.els.qrModal)
-            {
+        this.els.qrModal.addEventListener('click', (event) => {
+            if (event.target === this.els.qrModal) {
                 this.els.qrModal.classList.add('is-hidden');
             }
         });
-        window.addEventListener('keydown', (event) =>
-        {
-            if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden'))
-            {
+        window.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden')) {
                 this.els.qrModal.classList.add('is-hidden');
             }
         });
 
-        this.els.launchGameBtn.addEventListener('click', () =>
-        {
+        this.els.launchGameBtn.addEventListener('click', () => {
             this.roomManager.launchGame();
         });
 
-        this.els.leaveRoomBtn.addEventListener('click', () =>
-        {
-            if (this.roomManager.role === 'host')
-            {
+        this.els.leaveRoomBtn.addEventListener('click', () => {
+            if (this.roomManager.role === 'host') {
                 this.els.closeConfirmModal.classList.remove('is-hidden');
                 return;
             }
@@ -1193,21 +1097,17 @@ export class LobbyUI
             this._showView('home');
         });
 
-        this.els.cancelCloseBtn.addEventListener('click', () =>
-        {
+        this.els.cancelCloseBtn.addEventListener('click', () => {
             this.els.closeConfirmModal.classList.add('is-hidden');
         });
 
-        this.els.closeConfirmModal.addEventListener('click', (event) =>
-        {
-            if (event.target === this.els.closeConfirmModal)
-            {
+        this.els.closeConfirmModal.addEventListener('click', (event) => {
+            if (event.target === this.els.closeConfirmModal) {
                 this.els.closeConfirmModal.classList.add('is-hidden');
             }
         });
 
-        this.els.confirmCloseBtn.addEventListener('click', () =>
-        {
+        this.els.confirmCloseBtn.addEventListener('click', () => {
             this.els.closeConfirmModal.classList.add('is-hidden');
             this.roomManager.leaveRoom(true);
             this._clearAlert();
@@ -1215,17 +1115,13 @@ export class LobbyUI
         });
     }
 
-    _handleGoHome ()
-    {
-        if (this.busy)
-        {
+    _handleGoHome() {
+        if (this.busy) {
             return;
         }
 
-        if (this.currentView === 'waiting')
-        {
-            if (this.roomManager.role === 'host')
-            {
+        if (this.currentView === 'waiting') {
+            if (this.roomManager.role === 'host') {
                 this.els.closeConfirmModal.classList.remove('is-hidden');
                 return;
             }
@@ -1234,14 +1130,12 @@ export class LobbyUI
 
         this._clearAlert();
         this._clearInvitedRoom();
-        if (this.currentView !== 'home')
-        {
+        if (this.currentView !== 'home') {
             this._showView('home');
         }
     }
 
-    _setInvitedRoom (code)
-    {
+    _setInvitedRoom(code) {
         this.invitedRoomCode = code;
         this.els.inviteRoomCode.textContent = `Room ${code}`;
         this.els.inviteBanner.classList.remove('is-hidden');
@@ -1250,36 +1144,30 @@ export class LobbyUI
         this.els.openJoinBtnText.textContent = `Join Room ${code}`;
         this.els.headerStatusText.textContent = `Invite • Room ${code}`;
 
-        if (!this.els.nameInput.value.trim())
-        {
+        if (!this.els.nameInput.value.trim()) {
             this.els.nameInput.focus();
         }
     }
 
-    _clearInvitedRoom ()
-    {
+    _clearInvitedRoom() {
         this.invitedRoomCode = null;
         clearRoomCodeFromUrl();
         this.els.inviteBanner.classList.add('is-hidden');
         this.els.createRoomBtn.classList.remove('is-hidden');
         this.els.nameHelper.textContent = 'Hosting a room does not need a name. The host does not play.';
         this.els.openJoinBtnText.textContent = 'Join a Room';
-        if (this.currentView === 'home')
-        {
+        if (this.currentView === 'home') {
             this.els.headerStatusText.textContent = 'Lobby';
         }
     }
 
-    async _handleJoinInvitedRoom ()
-    {
-        if (this.busy || !this.invitedRoomCode)
-        {
+    async _handleJoinInvitedRoom() {
+        if (this.busy || !this.invitedRoomCode) {
             return;
         }
 
         const name = this._getValidatedName();
-        if (!name)
-        {
+        if (!name) {
             return;
         }
 
@@ -1287,26 +1175,21 @@ export class LobbyUI
         this._clearAlert();
         this._setBusy(true, 'joining', code);
 
-        try
-        {
+        try {
             await this.roomManager.joinRoom(code, name);
             this._clearInvitedRoom();
         }
-        catch (err)
-        {
+        catch (err) {
             this._setAlert(err?.message || `No live room found with code ${code}.`, 'error');
         }
-        finally
-        {
+        finally {
             this._setBusy(false);
         }
     }
 
-    _getValidatedName ()
-    {
+    _getValidatedName() {
         const name = this.els.nameInput.value.trim();
-        if (!name)
-        {
+        if (!name) {
             this.els.nameInput.classList.add('is-invalid');
             this.els.nameInput.classList.remove('tori-shake');
             void this.els.nameInput.offsetWidth;
@@ -1318,40 +1201,32 @@ export class LobbyUI
         return name.slice(0, 20);
     }
 
-    async _handleCreateRoomAsHost ()
-    {
-        if (this.busy)
-        {
+    async _handleCreateRoomAsHost() {
+        if (this.busy) {
             return;
         }
 
         this._clearAlert();
         this._setBusy(true, 'creating');
 
-        try
-        {
+        try {
             await this.roomManager.createRoomAsHost();
         }
-        catch (err)
-        {
+        catch (err) {
             this._setAlert(err?.message || 'Could not create a room. Please try again.', 'error');
         }
-        finally
-        {
+        finally {
             this._setBusy(false);
         }
     }
 
-    _handleOpenJoin ()
-    {
-        if (this.busy)
-        {
+    _handleOpenJoin() {
+        if (this.busy) {
             return;
         }
 
         const name = this._getValidatedName();
-        if (!name)
-        {
+        if (!name) {
             return;
         }
 
@@ -1362,23 +1237,19 @@ export class LobbyUI
         this.els.codeInput.focus();
     }
 
-    async _handleJoinSubmit ()
-    {
-        if (this.busy)
-        {
+    async _handleJoinSubmit() {
+        if (this.busy) {
             return;
         }
 
         const name = this._getValidatedName();
-        if (!name)
-        {
+        if (!name) {
             this._showView('home');
             return;
         }
 
         const code = this.els.codeInput.value.trim();
-        if (!/^\d{3}$/.test(code))
-        {
+        if (!/^\d{3}$/.test(code)) {
             this.els.codeInput.classList.add('is-invalid');
             this.els.codeInput.classList.remove('tori-shake');
             void this.els.codeInput.offsetWidth;
@@ -1391,67 +1262,54 @@ export class LobbyUI
         this._clearAlert();
         this._setBusy(true, 'joining', code);
 
-        try
-        {
+        try {
             await this.roomManager.joinRoom(code, name);
             this._clearInvitedRoom();
         }
-        catch (err)
-        {
+        catch (err) {
             this.els.codeInput.classList.add('is-invalid');
             this._setAlert(err?.message || `No live room found with code ${code}.`, 'error');
             this.els.codeInput.focus();
             this.els.codeInput.select();
         }
-        finally
-        {
+        finally {
             this._setBusy(false);
         }
     }
 
-    async _handleCopyLink (buttonEl)
-    {
+    async _handleCopyLink(buttonEl) {
         const code = this.roomManager.code;
-        if (!code || !buttonEl)
-        {
+        if (!code || !buttonEl) {
             return;
         }
 
         const url = buildRoomJoinUrl(code);
-        try
-        {
-            if (navigator.clipboard && navigator.clipboard.writeText)
-            {
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
                 await navigator.clipboard.writeText(url);
             }
             buttonEl.textContent = 'Link Copied!';
         }
-        catch (_)
-        {
+        catch (_) {
             buttonEl.textContent = `Room ${code}`;
         }
 
         clearTimeout(this.copyLinkTimer);
-        this.copyLinkTimer = setTimeout(() =>
-        {
+        this.copyLinkTimer = setTimeout(() => {
             this.els.copyLinkBtn.textContent = 'Copy Link';
             this.els.qrModalCopyLinkBtn.textContent = 'Copy Link';
         }, 1600);
     }
 
-    async _updateRoomQr (code)
-    {
-        if (!code || this._lastQrCode === code)
-        {
+    async _updateRoomQr(code) {
+        if (!code || this._lastQrCode === code) {
             return;
         }
 
         this._lastQrCode = code;
-        try
-        {
+        try {
             const { svg, joinUrl } = await renderRoomQrSvg(code);
-            if (this._lastQrCode !== code)
-            {
+            if (this._lastQrCode !== code) {
                 return;
             }
             this._lastQrUrl = joinUrl;
@@ -1461,26 +1319,21 @@ export class LobbyUI
             this.els.qrModalUrl.textContent = joinUrl;
             this.els.qrModalLocalTip.classList.toggle('is-hidden', !isLocalhostOrigin());
         }
-        catch (err)
-        {
+        catch (err) {
             console.error('[LobbyUI] Failed to render QR code:', err);
         }
     }
 
-    _openQrModal ()
-    {
-        if (!this.roomManager.code)
-        {
+    _openQrModal() {
+        if (!this.roomManager.code) {
             return;
         }
         this._updateRoomQr(this.roomManager.code);
         this.els.qrModal.classList.remove('is-hidden');
     }
 
-    _getOrCreateStagePosition (playerId)
-    {
-        if (this._playerPositions.has(playerId))
-        {
+    _getOrCreateStagePosition(playerId) {
+        if (this._playerPositions.has(playerId)) {
             return this._playerPositions.get(playerId);
         }
 
@@ -1488,27 +1341,23 @@ export class LobbyUI
         let best = { x: 14 + Math.random() * 72, y: 28 + Math.random() * 44 };
         let bestMinDist = -1;
 
-        for (let i = 0; i < 20; i += 1)
-        {
+        for (let i = 0; i < 20; i += 1) {
             const cand = {
                 x: 12 + Math.random() * 76,
                 y: 28 + Math.random() * 44
             };
-            if (existing.length === 0)
-            {
+            if (existing.length === 0) {
                 best = cand;
                 break;
             }
             let minDist = Infinity;
-            for (const pt of existing)
-            {
+            for (const pt of existing) {
                 const dx = cand.x - pt.x;
                 const dy = (cand.y - pt.y) * 0.75;
                 const dist = Math.hypot(dx, dy);
                 if (dist < minDist) minDist = dist;
             }
-            if (minDist > bestMinDist)
-            {
+            if (minDist > bestMinDist) {
                 bestMinDist = minDist;
                 best = cand;
             }
@@ -1518,8 +1367,7 @@ export class LobbyUI
         return best;
     }
 
-    _renderWaitingRoom (state)
-    {
+    _renderWaitingRoom(state) {
         const isHost = state.role === 'host';
         const players = isHost ? (state.players || []) : (state.me ? [state.me] : []);
         const count = isHost ? players.length : (state.playerCount || players.length);
@@ -1545,12 +1393,10 @@ export class LobbyUI
         const showQr = isHost && isOnline && Boolean(state.code);
         this.els.ticketQrBtn.classList.toggle('is-hidden', !showQr);
         this.els.copyLinkBtn.classList.toggle('is-hidden', !showQr);
-        if (showQr)
-        {
+        if (showQr) {
             this._updateRoomQr(state.code);
         }
-        else
-        {
+        else {
             this.els.qrModal.classList.add('is-hidden');
         }
 
@@ -1581,17 +1427,14 @@ export class LobbyUI
             ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
             : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
 
-        if (isHost)
-        {
-            for (const btn of this.els.gameModeButtons)
-            {
+        if (isHost) {
+            for (const btn of this.els.gameModeButtons) {
                 const mode = btn.getAttribute('data-game-mode');
                 btn.classList.toggle('is-active', mode === activeGameMode);
             }
             this.els.gameModeDesc.textContent = activeGameModeMeta.description;
 
-            for (const btn of this.els.scammersTaskButtons)
-            {
+            for (const btn of this.els.scammersTaskButtons) {
                 const task = btn.getAttribute('data-scammers-task');
                 btn.classList.toggle('is-active', task === activeScammersTask);
             }
@@ -1599,14 +1442,12 @@ export class LobbyUI
             this.els.scammersTaskDesc.textContent = activeScammersTaskMeta.description;
 
             const selectedRounds = state.selectedRoundCount || state.totalRounds;
-            for (const btn of this.els.roundsButtons)
-            {
+            for (const btn of this.els.roundsButtons) {
                 const n = Number(btn.getAttribute('data-round-count'));
                 btn.classList.toggle('is-active', n === selectedRounds);
             }
 
-            for (const btn of this.els.scoringButtons)
-            {
+            for (const btn of this.els.scoringButtons) {
                 const mode = btn.getAttribute('data-scoring-mode');
                 btn.classList.toggle('is-active', mode === activeScoringMode);
             }
@@ -1629,16 +1470,13 @@ export class LobbyUI
                 ? `${durations.write}s / ${durations.vote}s`
                 : `${durations.part1}s / ${durations.part2}s / ${durations.part3}s`;
 
-            for (const inputEl of this.els.timerInputs)
-            {
+            for (const inputEl of this.els.timerInputs) {
                 const key = inputEl.getAttribute('data-timer-input');
-                if (document.activeElement !== inputEl)
-                {
+                if (document.activeElement !== inputEl) {
                     inputEl.value = String(durations[key] ?? PHASE_DURATIONS_SEC[key] ?? 20);
                 }
             }
-            for (const btn of this.els.timerStepButtons)
-            {
+            for (const btn of this.els.timerStepButtons) {
                 const key = btn.getAttribute('data-timer-key');
                 const delta = Number(btn.getAttribute('data-timer-step'));
                 const val = durations[key] ?? PHASE_DURATIONS_SEC[key] ?? 20;
@@ -1649,14 +1487,12 @@ export class LobbyUI
 
             const selectedCats = new Set(state.selectedCategories || ALL_CATEGORIES);
             this.els.catCountText.textContent = `${selectedCats.size}/${ALL_CATEGORIES.length}`;
-            for (const btn of this.els.catButtons)
-            {
+            for (const btn of this.els.catButtons) {
                 const cat = btn.getAttribute('data-category');
                 const active = selectedCats.has(cat);
                 btn.classList.toggle('is-active', active);
                 const check = btn.querySelector('.tori-cat-check');
-                if (check)
-                {
+                if (check) {
                     check.textContent = active ? '✓' : '';
                 }
             }
@@ -1674,12 +1510,10 @@ export class LobbyUI
             this.els.priceBoundMinText.textContent = formatEuro(priceRange.boundsMin);
             this.els.priceBoundMaxText.textContent = formatEuro(priceRange.boundsMax);
 
-            if (document.activeElement !== this.els.priceMinInput)
-            {
+            if (document.activeElement !== this.els.priceMinInput) {
                 this.els.priceMinInput.value = String(priceRange.min);
             }
-            if (document.activeElement !== this.els.priceMaxInput)
-            {
+            if (document.activeElement !== this.els.priceMaxInput) {
                 this.els.priceMaxInput.value = String(priceRange.max);
             }
 
@@ -1713,20 +1547,17 @@ export class LobbyUI
         this.els.playersHeader.classList.toggle('is-hidden', !isHost);
         this.els.playerList.innerHTML = '';
 
-        if (isHost)
-        {
+        if (isHost) {
             this.els.playerList.className = players.length > 0 ? 'tori-stage-arena' : 'tori-stage-arena is-hidden';
             this.els.emptyPlayersMsg.classList.toggle('is-hidden', players.length > 0);
 
             const currentIds = new Set();
             let anyNewJoined = false;
 
-            for (const player of players)
-            {
+            for (const player of players) {
                 currentIds.add(player.id);
                 const isNew = !this._seenLobbyPlayerIds.has(player.id);
-                if (isNew)
-                {
+                if (isNew) {
                     anyNewJoined = true;
                 }
 
@@ -1753,28 +1584,23 @@ export class LobbyUI
             }
 
             // Prune positions for players who left
-            for (const existingId of this._playerPositions.keys())
-            {
-                if (!currentIds.has(existingId))
-                {
+            for (const existingId of this._playerPositions.keys()) {
+                if (!currentIds.has(existingId)) {
                     this._playerPositions.delete(existingId);
                 }
             }
 
             this._seenLobbyPlayerIds = currentIds;
-            if (anyNewJoined)
-            {
+            if (anyNewJoined) {
                 soundFX.playJoin();
             }
         }
-        else
-        {
+        else {
             this.els.playerList.className = 'tori-solo-stage';
             this.els.emptyPlayersMsg.classList.add('is-hidden');
 
             const me = state.me;
-            if (me)
-            {
+            if (me) {
                 const isNew = !this._seenLobbyPlayerIds.has(me.id);
                 const li = document.createElement('li');
                 li.className = 'tori-solo-player';
@@ -1802,30 +1628,26 @@ export class LobbyUI
         this.els.leaveRoomBtn.textContent = isHost ? 'Close Room' : 'Leave Room';
     }
 
-    _showView (viewName)
-    {
+    _showView(viewName) {
         this.currentView = viewName;
         this.els.viewHome.classList.toggle('is-hidden', viewName !== 'home');
         this.els.viewJoin.classList.toggle('is-hidden', viewName !== 'join');
         this.els.viewWaiting.classList.toggle('is-hidden', viewName !== 'waiting');
         this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
 
-        if (viewName === 'home' || viewName === 'join')
-        {
+        if (viewName === 'home' || viewName === 'join') {
             this.listingStreams.start();
-            soundFX.startBackgroundMusic();
+            soundFX.startLobbyMusic();
         }
 
-        if (viewName === 'home')
-        {
+        if (viewName === 'home') {
             this.els.card.classList.remove('tori-card--host-waiting');
             this.els.bannerSubtitle.textContent = 'Guess real Tori prices or fool friends with fake titles';
             this._playerPositions.clear();
             this._seenLobbyPlayerIds.clear();
             this.els.headerStatusText.textContent = 'Lobby';
         }
-        else if (viewName === 'join')
-        {
+        else if (viewName === 'join') {
             this.els.card.classList.remove('tori-card--host-waiting');
             this.els.bannerSubtitle.textContent = 'Guess real Tori prices or fool friends with fake titles';
             const currentName = this.els.nameInput.value.trim();
@@ -1833,33 +1655,27 @@ export class LobbyUI
         }
     }
 
-    _setBusy (busy, mode = '', code = '')
-    {
+    _setBusy(busy, mode = '', code = '') {
         this.busy = busy;
         this.els.createRoomBtn.disabled = busy;
         this.els.openJoinBtn.disabled = busy;
         this.els.joinSubmitBtn.disabled = busy;
         this.els.joinBackBtn.disabled = busy;
 
-        if (busy && mode === 'creating')
-        {
+        if (busy && mode === 'creating') {
             this.els.createRoomBtnText.textContent = 'Creating Room...';
         }
-        else
-        {
+        else {
             this.els.createRoomBtnText.textContent = 'Create a room as a host';
         }
 
-        if (busy && mode === 'joining')
-        {
+        if (busy && mode === 'joining') {
             this.els.joinSubmitBtnText.textContent = `Joining Room ${code}...`;
-            if (this.invitedRoomCode)
-            {
+            if (this.invitedRoomCode) {
                 this.els.openJoinBtnText.textContent = `Joining Room ${code}...`;
             }
         }
-        else
-        {
+        else {
             this.els.joinSubmitBtnText.textContent = 'Join Room';
             this.els.openJoinBtnText.textContent = this.invitedRoomCode
                 ? `Join Room ${this.invitedRoomCode}`
@@ -1868,14 +1684,12 @@ export class LobbyUI
         this.els.cancelInviteBtn.disabled = busy;
     }
 
-    _setAlert (message, type = 'error')
-    {
+    _setAlert(message, type = 'error') {
         this.els.alert.textContent = message;
         this.els.alert.className = `tori-alert tori-alert--${type}`;
     }
 
-    _clearAlert ()
-    {
+    _clearAlert() {
         this.els.alert.textContent = '';
         this.els.alert.className = 'tori-alert is-hidden';
     }

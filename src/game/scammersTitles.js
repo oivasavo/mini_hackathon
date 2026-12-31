@@ -81,30 +81,47 @@ export function sanitizeSubmittedTitle (raw)
 }
 
 /**
- * SafetyQuip helper: extracts the first sentence of the listing description
- * up to (and excluding) the first period.
+ * Extracts non-empty sentences from a listing's description split on periods,
+ * excluding the periods themselves.
  */
-export function extractSafetyQuipTitle (listing)
+export function extractSafetyQuipSentences (listing)
 {
-    const desc = String(listing?.description ?? '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .replace(/^\.+/, '')
-        .trim();
-
-    if (desc)
+    const desc = String(listing?.description ?? '').replace(/\s+/g, ' ').trim();
+    if (!desc)
     {
-        const dotIdx = desc.indexOf('.');
-        const firstSentence = (dotIdx >= 0 ? desc.slice(0, dotIdx) : desc).trim();
-        if (firstSentence)
-        {
-            return sanitizeSubmittedTitle(firstSentence);
-        }
-        return sanitizeSubmittedTitle(desc);
+        return [];
     }
 
-    const fallback = String(listing?.category ?? 'Mystery Tori Item').trim();
-    return sanitizeSubmittedTitle(fallback);
+    return desc
+        .split('.')
+        .map((part) => sanitizeSubmittedTitle(part))
+        .filter(Boolean);
+}
+
+/**
+ * SafetyQuip helper:
+ *  - 0..(S-1): Nth sentence from description (excluding periods)
+ *  - S: original listing headline (if non-empty)
+ *  - S+1, S+2, ...: "1", "2", "3", ...
+ */
+export function extractSafetyQuipTitle (listing, usageIndex = 0)
+{
+    const idx = Math.max(0, Math.floor(Number(usageIndex) || 0));
+    const sentences = extractSafetyQuipSentences(listing);
+    if (idx < sentences.length)
+    {
+        return sentences[idx];
+    }
+
+    const afterSentences = idx - sentences.length;
+    const originalTitle = sanitizeSubmittedTitle(listing?.headline ?? '');
+    if (afterSentences === 0 && originalTitle)
+    {
+        return originalTitle;
+    }
+
+    const fallbackNumber = originalTitle ? afterSentences : (afterSentences + 1);
+    return String(fallbackNumber);
 }
 
 export function normalizeTitleForMatch (raw)
