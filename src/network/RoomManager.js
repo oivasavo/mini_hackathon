@@ -245,160 +245,268 @@ export class RoomManager
         return this._joinPeerRoom(code, this.localPlayerId, name);
     }
 
-    // ---- Host-only controls ----
+    // ---- Host & Player-Host (VIP) controls ----
 
-    setGameMode (mode)
+    _canSendPlayerHostControl ()
     {
-        if (this.role !== 'host' || !this.engine)
+        return (
+            this.role === 'player'
+            && Boolean(this.code)
+            && Boolean(this.localPlayerId)
+            && Boolean(this.currentState?.me?.isHostPlayer)
+        );
+    }
+
+    _sendPlayerHostControl (action, payload = {})
+    {
+        if (!this._canSendPlayerHostControl())
         {
             return false;
         }
-        return this.engine.setGameMode(mode);
+        this._sendToHost({
+            type: 'HOST_CONTROL',
+            code: this.code,
+            playerId: this.localPlayerId,
+            action,
+            payload
+        });
+        return true;
+    }
+
+    _executeHostControl (senderPlayerId, action, payload = {})
+    {
+        if (!this.engine || !senderPlayerId || senderPlayerId !== this.engine.hostPlayerId)
+        {
+            return false;
+        }
+
+        switch (action)
+        {
+            case 'setGameMode':
+                return this.engine.setGameMode(payload.mode);
+            case 'setScammersTask':
+                return this.engine.setScammersTask(payload.task);
+            case 'setPhaseDuration':
+                return this.engine.setPhaseDuration(payload.phaseKey, payload.seconds);
+            case 'resetPhaseDurations':
+                return this.engine.resetPhaseDurations(payload.mode);
+            case 'setTotalRounds':
+                return this.engine.setTotalRounds(payload.count);
+            case 'setScoringMode':
+                return this.engine.setScoringMode(payload.mode);
+            case 'setClosestBonus':
+                return this.engine.setClosestBonus(payload.enabled);
+            case 'toggleClosestBonus':
+                return this.engine.toggleClosestBonus();
+            case 'toggleCategory':
+                return this.engine.toggleCategory(payload.category);
+            case 'setAllCategories':
+                return this.engine.setAllCategories(payload.enabled);
+            case 'setPriceRange':
+                return this.engine.setPriceRange(payload.minPrice, payload.maxPrice);
+            case 'resetPriceRange':
+                return this.engine.resetPriceRange();
+            case 'launchGame':
+                return this.engine.startGame();
+            case 'togglePause':
+                return this.engine.togglePause();
+            case 'skipCurrentPhase':
+                return this.engine.skipCurrentPhase();
+            case 'nextRound':
+                return this.engine.nextRound();
+            case 'returnToLobby':
+                this.engine.returnToLobby();
+                return true;
+            case 'setQrModalOpen':
+                return this.engine.setQrModalOpen(payload.open);
+            case 'toggleQrModal':
+                return this.engine.toggleQrModal();
+            case 'transferHostPlayer':
+                return this.engine.transferHostPlayer(senderPlayerId, payload.targetPlayerId);
+            default:
+                return false;
+        }
+    }
+
+    setGameMode (mode)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setGameMode(mode);
+        }
+        return this._sendPlayerHostControl('setGameMode', { mode });
     }
 
     setScammersTask (task)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setScammersTask(task);
         }
-        return this.engine.setScammersTask(task);
+        return this._sendPlayerHostControl('setScammersTask', { task });
     }
 
     setPhaseDuration (phaseKey, seconds)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setPhaseDuration(phaseKey, seconds);
         }
-        return this.engine.setPhaseDuration(phaseKey, seconds);
+        return this._sendPlayerHostControl('setPhaseDuration', { phaseKey, seconds });
     }
 
     resetPhaseDurations (mode)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.resetPhaseDurations(mode);
         }
-        return this.engine.resetPhaseDurations(mode);
+        return this._sendPlayerHostControl('resetPhaseDurations', { mode });
     }
 
     setTotalRounds (count)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setTotalRounds(count);
         }
-        return this.engine.setTotalRounds(count);
+        return this._sendPlayerHostControl('setTotalRounds', { count });
     }
 
     setScoringMode (mode)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setScoringMode(mode);
         }
-        return this.engine.setScoringMode(mode);
+        return this._sendPlayerHostControl('setScoringMode', { mode });
     }
 
     setClosestBonus (enabled)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setClosestBonus(enabled);
         }
-        return this.engine.setClosestBonus(enabled);
+        return this._sendPlayerHostControl('setClosestBonus', { enabled });
     }
 
     toggleClosestBonus ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.toggleClosestBonus();
         }
-        return this.engine.toggleClosestBonus();
+        return this._sendPlayerHostControl('toggleClosestBonus');
     }
 
     toggleCategory (category)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.toggleCategory(category);
         }
-        return this.engine.toggleCategory(category);
+        return this._sendPlayerHostControl('toggleCategory', { category });
     }
 
     setAllCategories (enabled)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setAllCategories(enabled);
         }
-        return this.engine.setAllCategories(enabled);
+        return this._sendPlayerHostControl('setAllCategories', { enabled });
     }
 
     setPriceRange (minPrice, maxPrice)
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.setPriceRange(minPrice, maxPrice);
         }
-        return this.engine.setPriceRange(minPrice, maxPrice);
+        return this._sendPlayerHostControl('setPriceRange', { minPrice, maxPrice });
     }
 
     resetPriceRange ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.resetPriceRange();
         }
-        return this.engine.resetPriceRange();
+        return this._sendPlayerHostControl('resetPriceRange');
     }
 
     launchGame ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.startGame();
         }
-        return this.engine.startGame();
+        return this._sendPlayerHostControl('launchGame');
     }
 
     togglePause ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.togglePause();
         }
-        return this.engine.togglePause();
+        return this._sendPlayerHostControl('togglePause');
     }
 
     skipCurrentPhase ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.skipCurrentPhase();
         }
-        return this.engine.skipCurrentPhase();
+        return this._sendPlayerHostControl('skipCurrentPhase');
     }
 
     nextRound ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            return this.engine.nextRound();
         }
-        return this.engine.nextRound();
+        return this._sendPlayerHostControl('nextRound');
     }
 
     returnToLobby ()
     {
-        if (this.role !== 'host' || !this.engine)
+        if (this.role === 'host' && this.engine)
         {
-            return false;
+            this.engine.returnToLobby();
+            return true;
         }
-        this.engine.returnToLobby();
-        return true;
+        return this._sendPlayerHostControl('returnToLobby');
+    }
+
+    setQrModalOpen (open)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setQrModalOpen(open);
+        }
+        return this._sendPlayerHostControl('setQrModalOpen', { open: Boolean(open) });
+    }
+
+    toggleQrModal ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.toggleQrModal();
+        }
+        return this._sendPlayerHostControl('toggleQrModal');
+    }
+
+    transferHostPlayer (targetPlayerId)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.transferHostPlayer(null, targetPlayerId);
+        }
+        return this._sendPlayerHostControl('transferHostPlayer', { targetPlayerId });
     }
 
     // ---- Player-only controls ----
@@ -1019,6 +1127,10 @@ export class RoomManager
                 {
                     this.engine.lockVoteOrder(msg.playerId || boundPlayerId, msg.order);
                 }
+                else if (msg.type === 'HOST_CONTROL')
+                {
+                    this._executeHostControl(msg.playerId || boundPlayerId, msg.action, msg.payload || {});
+                }
                 else if (msg.type === 'LEAVE')
                 {
                     const pid = msg.playerId || boundPlayerId;
@@ -1160,6 +1272,10 @@ export class RoomManager
             else if (msg.type === 'LOCK_VOTE_ORDER')
             {
                 this.engine.lockVoteOrder(msg.playerId, msg.order);
+            }
+            else if (msg.type === 'HOST_CONTROL')
+            {
+                this._executeHostControl(msg.playerId, msg.action, msg.payload || {});
             }
             else if (msg.type === 'LEAVE')
             {

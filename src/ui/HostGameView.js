@@ -104,6 +104,14 @@ export class HostGameView
         {
             this.els.qrModal.classList.add('is-hidden');
         }
+        else if (state.qrModalOpen)
+        {
+            this._openQrModal(false);
+        }
+        else
+        {
+            this.els.qrModal.classList.add('is-hidden');
+        }
         this.els.roundBadge.textContent = state.phase === 'game_over'
             ? 'Final'
             : `${state.currentRound}/${state.totalRounds}`;
@@ -457,24 +465,24 @@ export class HostGameView
         {
             this.els.closeConfirmModal.classList.remove('is-hidden');
         });
-        this.els.qrRoomBtn.addEventListener('click', () => this._openQrModal());
+        this.els.qrRoomBtn.addEventListener('click', () => this._openQrModal(true));
         this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyInviteLink());
         this.els.qrModalCloseBtn.addEventListener('click', () =>
         {
-            this.els.qrModal.classList.add('is-hidden');
+            this._closeQrModal();
         });
         this.els.qrModal.addEventListener('click', (event) =>
         {
             if (event.target === this.els.qrModal)
             {
-                this.els.qrModal.classList.add('is-hidden');
+                this._closeQrModal();
             }
         });
         window.addEventListener('keydown', (event) =>
         {
             if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden'))
             {
-                this.els.qrModal.classList.add('is-hidden');
+                this._closeQrModal();
             }
         });
         this.els.muteBtn.addEventListener('click', () =>
@@ -516,7 +524,7 @@ export class HostGameView
         });
     }
 
-    async _openQrModal ()
+    async _openQrModal (syncState = true)
     {
         const code = this.roomManager.code;
         if (!code || this._currentMode !== 'online')
@@ -547,6 +555,16 @@ export class HostGameView
         }
 
         this.els.qrModal.classList.remove('is-hidden');
+        if (syncState)
+        {
+            this.roomManager.setQrModalOpen(true);
+        }
+    }
+
+    _closeQrModal ()
+    {
+        this.els.qrModal.classList.add('is-hidden');
+        this.roomManager.setQrModalOpen(false);
     }
 
     async _handleCopyInviteLink ()
@@ -892,7 +910,7 @@ export class HostGameView
         this.els.hostEmptyPlayers.classList.toggle('is-hidden', players.length > 0);
 
         const listKey = `${state.phase}|` + players
-            .map((p) => `${p.id}|${p.rank}|${p.name}|${p.characterId}|${p.totalPoints}|${p.hasGuessed}|${p.isExactPart1}|${p.connected}`)
+            .map((p) => `${p.id}|${p.rank}|${p.name}|${p.characterId}|${p.totalPoints}|${p.hasGuessed}|${p.isExactPart1}|${p.isHostPlayer}|${p.connected}`)
             .join(';');
 
         if (this._lastHostPlayersKey !== listKey)
@@ -943,7 +961,7 @@ export class HostGameView
                         <span class="tori-rank-num">#${p.rank}</span>
                         ${avatarHtml}
                         <div class="tori-rank-info">
-                            <span class="tori-rank-name">${escapeHtml(p.name)}</span>
+                            <span class="tori-rank-name">${p.isHostPlayer ? '👑 ' : ''}${escapeHtml(p.name)}</span>
                             <span class="tori-rank-pts">${p.totalPoints} pts</span>
                         </div>
                         <span class="${statusClass}">${statusText}</span>

@@ -131,6 +131,9 @@ export class LobbyUI {
         this.roomManager = roomManager;
 
         this.currentView = 'home'; // 'home' | 'join' | 'waiting'
+        this._vipTab = 'game'; // 'game' | 'settings' | 'give_host' (for Player-Host on phone)
+        this._lastWaitingState = null;
+        this._lastVipTargetsKey = null;
         this.busy = false;
         this.copyLinkTimer = null;
         this.invitedRoomCode = null;
@@ -386,6 +389,37 @@ export class LobbyUI {
                                 </div>
                             </div>
 
+                            <!-- Player-Host (VIP) Mobile Tabs: Game | Settings | Give Host -->
+                            <div class="tori-vip-tabs is-hidden" role="tablist" aria-label="Host Controls" style="margin-top: 12px;" data-el="vipTabsBar">
+                                <button type="button" role="tab" class="tori-vip-tab is-active" data-vip-tab="game" aria-selected="true">
+                                    Game
+                                </button>
+                                <button type="button" role="tab" class="tori-vip-tab" data-vip-tab="settings" aria-selected="false">
+                                    Settings
+                                </button>
+                                <button type="button" role="tab" class="tori-vip-tab" data-vip-tab="give_host" aria-selected="false">
+                                    Give Host
+                                </button>
+                            </div>
+
+                            <!-- Player-Host QR Remote Toggle (shown on Game tab when online) -->
+                            <div class="tori-vip-qr-bar is-hidden" style="margin-top: 10px;" data-el="vipQrBar">
+                                <button type="button" class="tori-btn tori-btn--secondary tori-vip-qr-btn" data-el="vipQrToggleBtn">
+                                    🔍 Enlarge QR on Screen
+                                </button>
+                            </div>
+
+                            <!-- Player-Host Give Host Tab Panel -->
+                            <div class="tori-vip-give-box is-hidden" style="margin-top: 12px;" data-el="vipGiveHostBox">
+                                <div class="tori-rounds-head">
+                                    <span class="tori-rounds-label">👑 Give Host to Another Player</span>
+                                </div>
+                                <div class="tori-vip-targets-list" data-el="vipTargetsList"></div>
+                                <p class="tori-empty-players is-hidden" data-el="vipNoTargetsMsg">
+                                    Waiting for other players to join...
+                                </p>
+                            </div>
+
                             <!-- Host-only Game Mode Selector -->
                             <div class="tori-rounds-box tori-mode-box is-hidden" style="margin-top: 14px;" data-el="hostModeBox">
                                 <div class="tori-rounds-head">
@@ -588,8 +622,8 @@ export class LobbyUI {
                                 <strong data-el="guestRoundsValue">5 rounds</strong>
                             </div>
 
-                            <!-- Player List (Host is NOT included) -->
-                            <div class="tori-players-box" style="margin-top: 14px;">
+            <!-- Player List (Host is NOT included) -->
+                            <div class="tori-players-box" style="margin-top: 14px;" data-el="playersBox">
                                 <div class="tori-players-header">
                                     <h2 class="tori-players-title">Players</h2>
                                     <span class="tori-player-count" data-el="playerCountBadge">0</span>
@@ -709,6 +743,14 @@ export class LobbyUI {
             roomAvailWrap: q('[data-el="roomAvailWrap"]'),
             roomAvailText: q('[data-el="roomAvailText"]'),
 
+            vipTabsBar: q('[data-el="vipTabsBar"]'),
+            vipTabButtons: Array.from(this.root.querySelectorAll('[data-vip-tab]')),
+            vipQrBar: q('[data-el="vipQrBar"]'),
+            vipQrToggleBtn: q('[data-el="vipQrToggleBtn"]'),
+            vipGiveHostBox: q('[data-el="vipGiveHostBox"]'),
+            vipTargetsList: q('[data-el="vipTargetsList"]'),
+            vipNoTargetsMsg: q('[data-el="vipNoTargetsMsg"]'),
+
             hostModeBox: q('[data-el="hostModeBox"]'),
             gameModeButtons: Array.from(this.root.querySelectorAll('[data-game-mode]')),
             gameModeDesc: q('[data-el="gameModeDesc"]'),
@@ -762,6 +804,7 @@ export class LobbyUI {
             guestRoundsInfo: q('[data-el="guestRoundsInfo"]'),
             guestRoundsValue: q('[data-el="guestRoundsValue"]'),
 
+            playersBox: q('[data-el="playersBox"]'),
             playersHeader: q('.tori-players-header'),
             playerCountBadge: q('[data-el="playerCountBadge"]'),
             playerList: q('[data-el="playerList"]'),
@@ -1070,16 +1113,44 @@ export class LobbyUI {
         this.els.ticketQrBtn.addEventListener('click', () => this._openQrModal());
         this.els.qrModalCopyLinkBtn.addEventListener('click', () => this._handleCopyLink(this.els.qrModalCopyLinkBtn));
         this.els.qrModalCloseBtn.addEventListener('click', () => {
-            this.els.qrModal.classList.add('is-hidden');
+            this._closeQrModal();
         });
         this.els.qrModal.addEventListener('click', (event) => {
             if (event.target === this.els.qrModal) {
-                this.els.qrModal.classList.add('is-hidden');
+                this._closeQrModal();
             }
         });
         window.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && !this.els.qrModal.classList.contains('is-hidden')) {
-                this.els.qrModal.classList.add('is-hidden');
+                this._closeQrModal();
+            }
+        });
+
+        for (const btn of this.els.vipTabButtons) {
+            btn.addEventListener('click', () => {
+                const tab = btn.getAttribute('data-vip-tab');
+                if (tab) {
+                    this._vipTab = tab;
+                    if (this._lastWaitingState) {
+                        this._renderWaitingRoom(this._lastWaitingState);
+                    }
+                }
+            });
+        }
+
+        this.els.vipQrToggleBtn.addEventListener('click', () => {
+            this.roomManager.toggleQrModal();
+        });
+
+        this.els.vipTargetsList.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-give-host-id]');
+            if (!btn) {
+                return;
+            }
+            const targetId = btn.getAttribute('data-give-host-id');
+            if (targetId) {
+                this._vipTab = 'game';
+                this.roomManager.transferHostPlayer(targetId);
             }
         });
 
@@ -1330,6 +1401,16 @@ export class LobbyUI {
         }
         this._updateRoomQr(this.roomManager.code);
         this.els.qrModal.classList.remove('is-hidden');
+        if (this.roomManager.role === 'host') {
+            this.roomManager.setQrModalOpen(true);
+        }
+    }
+
+    _closeQrModal() {
+        this.els.qrModal.classList.add('is-hidden');
+        if (this.roomManager.role === 'host') {
+            this.roomManager.setQrModalOpen(false);
+        }
     }
 
     _getOrCreateStagePosition(playerId) {
@@ -1368,13 +1449,20 @@ export class LobbyUI {
     }
 
     _renderWaitingRoom(state) {
+        this._lastWaitingState = state;
         const isHost = state.role === 'host';
+        const isPlayerHost = !isHost && Boolean(state.me?.isHostPlayer);
+        const canControl = isHost || isPlayerHost;
+        if (!isPlayerHost) {
+            this._vipTab = 'game';
+        }
         const players = isHost ? (state.players || []) : (state.me ? [state.me] : []);
         const count = isHost ? players.length : (state.playerCount || players.length);
 
         this.els.card.classList.toggle('tori-card--host-waiting', isHost);
         this.els.roomCodeDisplay.textContent = state.code || '---';
-        this.els.hostTicketBadge.classList.toggle('is-hidden', !isHost);
+        this.els.hostTicketBadge.classList.toggle('is-hidden', !canControl);
+        this.els.hostTicketBadge.textContent = isPlayerHost ? '👑 host' : 'host';
 
         const isOnline = state.mode === 'online';
         this.els.roomModeDot.className = isOnline
@@ -1387,17 +1475,77 @@ export class LobbyUI {
         this.els.playerCountBadge.textContent = `${count} ${count === 1 ? 'player' : 'players'}`;
         this.els.headerStatusText.textContent = isHost
             ? `Host • Room ${state.code}`
-            : `Room ${state.code}`;
+            : (isPlayerHost ? `👑 Host • Room ${state.code}` : `Room ${state.code}`);
 
-        // Round selector, categories & price range (host only) vs read-only round info (players)
+        // QR code widget is ONLY shown on TV host screen (never on player phone)
         const showQr = isHost && isOnline && Boolean(state.code);
         this.els.ticketQrBtn.classList.toggle('is-hidden', !showQr);
         this.els.copyLinkBtn.classList.toggle('is-hidden', !showQr);
         if (showQr) {
             this._updateRoomQr(state.code);
+            this.els.qrModal.classList.toggle('is-hidden', !state.qrModalOpen);
         }
         else {
             this.els.qrModal.classList.add('is-hidden');
+        }
+
+        // Player-Host mobile tabs (Game | Settings | Give Host)
+        this.els.vipTabsBar.classList.toggle('is-hidden', !isPlayerHost);
+        if (isPlayerHost) {
+            for (const btn of this.els.vipTabButtons) {
+                const active = btn.getAttribute('data-vip-tab') === this._vipTab;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+            }
+        }
+
+        const showSettingsControls = isHost || (isPlayerHost && this._vipTab === 'settings');
+        const showGiveHostTab = isPlayerHost && this._vipTab === 'give_host';
+        const showPlayersBox = isHost || !isPlayerHost || this._vipTab === 'game';
+        const showVipQrBtn = isPlayerHost && isOnline && (this._vipTab === 'game' || this._vipTab === 'settings');
+
+        this.els.vipQrBar.classList.toggle('is-hidden', !showVipQrBtn);
+        if (showVipQrBtn) {
+            this.els.vipQrToggleBtn.textContent = state.qrModalOpen
+                ? '✕ Shrink QR on Screen'
+                : '🔍 Enlarge QR on Screen';
+        }
+
+        this.els.vipGiveHostBox.classList.toggle('is-hidden', !showGiveHostTab);
+        if (showGiveHostTab) {
+            const targets = Array.isArray(state.hostTargets) ? state.hostTargets : [];
+            const targetsKey = targets.map((t) => `${t.id}|${t.name}|${t.characterId}`).join(';');
+            this.els.vipNoTargetsMsg.classList.toggle('is-hidden', targets.length > 0);
+            if (this._lastVipTargetsKey !== targetsKey) {
+                this._lastVipTargetsKey = targetsKey;
+                this.els.vipTargetsList.innerHTML = '';
+                for (const t of targets) {
+                    const row = document.createElement('div');
+                    row.className = 'tori-vip-target-row';
+
+                    const info = document.createElement('div');
+                    info.className = 'tori-vip-target-info';
+                    info.appendChild(createQuiplashAvatarElement(t.characterId, { mood: 'idle', size: 'sm' }));
+
+                    const nameEl = document.createElement('span');
+                    nameEl.className = 'tori-vip-target-name';
+                    nameEl.textContent = t.name;
+                    info.appendChild(nameEl);
+
+                    const giveBtn = document.createElement('button');
+                    giveBtn.type = 'button';
+                    giveBtn.className = 'tori-btn tori-btn--secondary tori-vip-give-btn';
+                    giveBtn.setAttribute('data-give-host-id', t.id);
+                    giveBtn.textContent = 'Give Host';
+
+                    row.appendChild(info);
+                    row.appendChild(giveBtn);
+                    this.els.vipTargetsList.appendChild(row);
+                }
+            }
+        }
+        else {
+            this._lastVipTargetsKey = null;
         }
 
         const activeGameMode = state.gameMode || DEFAULT_GAME_MODE;
@@ -1410,14 +1558,15 @@ export class LobbyUI {
             ? activeScammersTaskMeta.description
             : activeGameModeMeta.description;
         this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
-        this.els.hostModeBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostScammersTaskBox.classList.toggle('is-hidden', !isHost || !isScammersMode);
-        this.els.hostRoundsBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostScoringBox.classList.toggle('is-hidden', !isHost || isScammersMode);
-        this.els.hostTimersBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostCategoriesBox.classList.toggle('is-hidden', !isHost);
-        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !isHost || isScammersMode);
-        this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost);
+        this.els.hostModeBox.classList.toggle('is-hidden', !showSettingsControls);
+        this.els.hostScammersTaskBox.classList.toggle('is-hidden', !showSettingsControls || !isScammersMode);
+        this.els.hostRoundsBox.classList.toggle('is-hidden', !showSettingsControls);
+        this.els.hostScoringBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode);
+        this.els.hostTimersBox.classList.toggle('is-hidden', !showSettingsControls);
+        this.els.hostCategoriesBox.classList.toggle('is-hidden', !showSettingsControls);
+        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode);
+        this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost || (isPlayerHost && this._vipTab !== 'game'));
+        this.els.playersBox.classList.toggle('is-hidden', !showPlayersBox);
 
         const activeScoringMode = state.scoringMode || DEFAULT_SCORING_MODE;
         const activeScoringMeta = getScoringModeMeta(activeScoringMode);
@@ -1427,7 +1576,7 @@ export class LobbyUI {
             ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
             : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
 
-        if (isHost) {
+        if (canControl) {
             for (const btn of this.els.gameModeButtons) {
                 const mode = btn.getAttribute('data-game-mode');
                 btn.classList.toggle('is-active', mode === activeGameMode);
@@ -1576,7 +1725,7 @@ export class LobbyUI {
 
                 const nameSpan = document.createElement('span');
                 nameSpan.className = 'tori-stage-name';
-                nameSpan.textContent = player.name;
+                nameSpan.textContent = player.isHostPlayer ? `👑 ${player.name}` : player.name;
 
                 li.appendChild(avatar);
                 li.appendChild(nameSpan);
@@ -1613,7 +1762,7 @@ export class LobbyUI {
 
                 const nameSpan = document.createElement('span');
                 nameSpan.className = 'tori-solo-name';
-                nameSpan.textContent = me.name;
+                nameSpan.textContent = me.isHostPlayer ? `👑 ${me.name}` : me.name;
 
                 li.appendChild(avatar);
                 li.appendChild(nameSpan);
@@ -1622,9 +1771,10 @@ export class LobbyUI {
             }
         }
 
-        // Launch Game button is strictly HOST ONLY
-        this.els.hostControls.classList.toggle('is-hidden', !isHost);
-        this.els.guestWaitingBanner.classList.toggle('is-hidden', isHost);
+        // Launch Game button is shown for TV host AND Player-Host (on Game & Settings tabs)
+        const showLaunchBtn = isHost || (isPlayerHost && this._vipTab !== 'give_host');
+        this.els.hostControls.classList.toggle('is-hidden', !showLaunchBtn);
+        this.els.guestWaitingBanner.classList.toggle('is-hidden', canControl);
         this.els.leaveRoomBtn.textContent = isHost ? 'Close Room' : 'Leave Room';
     }
 

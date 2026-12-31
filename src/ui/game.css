@@ -2826,6 +2826,147 @@
     gap: 8px;
 }
 
+/* Dedicated touch-scroll side gutters for drag-to-rank on mobile screens */
+.tori-vote-list--ranked {
+    padding: 4px 26px;
+    touch-action: pan-y;
+}
+
+@media (max-width: 420px) {
+    .tori-vote-list--ranked {
+        padding: 4px 22px;
+    }
+}
+
+/* Player-Host (VIP) Mobile Tabs & Controls */
+.tori-vip-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 5px;
+    border-radius: 14px;
+    background: var(--tori-red-soft);
+    border: 1.5px solid var(--tori-red-tint);
+}
+
+.tori-vip-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--tori-muted);
+    font-size: 13px;
+    font-weight: 800;
+    padding: 9px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tori-vip-tab:hover:not(.is-active) {
+    color: var(--tori-red-dark);
+}
+
+.tori-vip-tab.is-active {
+    background: var(--tori-red);
+    color: var(--tori-white);
+    box-shadow: 0 3px 10px rgba(230, 50, 59, 0.25);
+}
+
+.tori-vip-qr-bar {
+    display: flex;
+    flex-direction: column;
+}
+
+.tori-vip-qr-btn {
+    width: 100%;
+    min-height: 44px;
+    font-size: 14px;
+}
+
+.tori-vip-give-box {
+    border: 1.5px solid var(--tori-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    background: #fffbfb;
+}
+
+.tori-vip-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.tori-vip-panel-head h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 900;
+    color: var(--tori-ink);
+}
+
+.tori-vip-status-pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--tori-red-soft);
+    border: 1px solid var(--tori-red-tint);
+    color: var(--tori-red-dark);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.tori-vip-controls-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tori-vip-targets-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tori-vip-target-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1.5px solid #f0dfe1;
+}
+
+.tori-vip-target-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.tori-vip-target-info .qp-char {
+    margin-top: -10px;
+}
+
+.tori-vip-target-name {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--tori-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tori-vip-give-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+
 .tori-vote-option {
     appearance: none;
     width: 100%;

@@ -1,6 +1,6 @@
 import './game.css';
 import './quiplash.css';
-import { getCharacter, QUIPLASH_SPRITESHEET } from '../data/characters';
+import { getCharacter, QUIPLASH_SPRITESHEET, renderQuiplashAvatarHtml } from '../data/characters';
 import { PART_MAX_POINTS, formatAccuracyLabel } from '../game/scoring';
 import { SCAMMERS_MAX_TITLE_LENGTH, SCAMMERS_POINTS } from '../game/scammersTitles';
 import { soundFX } from '../audio/SoundFX';
@@ -54,6 +54,9 @@ export class PlayerGameView
         this._isVoteLocked = false;
         this._isVotePaused = false;
         this._dragState = null;
+        this._vipTab = 'game'; // 'game' | 'settings' | 'give_host'
+        this._lastState = null;
+        this._lastVipTargetsKey = null;
         this._noticeTimer = null;
         this._rafId = null;
         this._timerSync = null;
@@ -72,6 +75,7 @@ export class PlayerGameView
     {
         this.root.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-vote-phase');
+        this.els.safetyQuipModal.classList.add('is-hidden');
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
         this._lastAnimatedPhaseKey = null;
@@ -81,6 +85,9 @@ export class PlayerGameView
         this._selectedVoteChoiceId = null;
         this._rankedVoteOrder = [];
         this._rankedChoicesSignature = null;
+        this._vipTab = 'game';
+        this._lastState = null;
+        this._lastVipTargetsKey = null;
         this._cancelDragState();
         this._stopSmoothTimer();
     }
@@ -109,9 +116,16 @@ export class PlayerGameView
 
         this.show();
         soundFX.stopAllMusic();
+        this._lastState = state;
 
         const me = state.me;
-        this.els.playerName.textContent = me.name;
+        const isPlayerHost = Boolean(me.isHostPlayer);
+        if (!isPlayerHost)
+        {
+            this._vipTab = 'game';
+        }
+
+        this.els.playerName.textContent = isPlayerHost ? `👑 ${me.name}` : me.name;
         this.els.playerPoints.textContent = `${me.totalPoints} pts`;
         this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
 
@@ -119,6 +133,10 @@ export class PlayerGameView
         if (this._lastSoundPhaseKey !== soundPhaseKey)
         {
             this._lastSoundPhaseKey = soundPhaseKey;
+            if (state.phase !== 'write')
+            {
+                this.els.safetyQuipModal.classList.add('is-hidden');
+            }
             if (state.phase === 'countdown')
             {
                 soundFX.playTransition();
@@ -139,6 +157,33 @@ export class PlayerGameView
         const isCountdown = state.phase === 'countdown';
         const isResults = state.phase === 'round_results';
         const isGameOver = state.phase === 'game_over';
+        const isTimedPhase = isGuessing || isCountdown || isResults;
+
+        // Player-Host quick pause button right in the header (pause at any point!)
+        this.els.playerPauseBtn.classList.toggle('is-hidden', !(isPlayerHost && isTimedPhase));
+        this.els.playerPauseBtn.textContent = state.paused ? '▶ Resume' : '⏸ Pause';
+        this.els.playerPauseBtn.classList.toggle('is-paused', Boolean(state.paused));
+
+        // Player-Host 3-tab mobile bar: Game | Settings | Give Host
+        this.els.vipTabsBar.classList.toggle('is-hidden', !isPlayerHost);
+        if (isPlayerHost)
+        {
+            for (const btn of this.els.vipTabButtons)
+            {
+                const active = btn.getAttribute('data-vip-tab') === this._vipTab;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+            }
+            this._renderVipPanels(state, { isGuessing, isCountdown, isResults, isGameOver, isTimedPhase });
+        }
+        else
+        {
+            this.els.vipSettingsView.classList.add('is-hidden');
+            this.els.vipGiveHostView.classList.add('is-hidden');
+            this._lastVipTargetsKey = null;
+        }
+
+        const showGameTab = !isPlayerHost || this._vipTab === 'game';
 
         // Update player's live animated Quiplash mascot & mood without restarting animations
         let myMood = 'idle';
@@ -156,9 +201,9 @@ export class PlayerGameView
         }
         this._syncPlayerCharacter(me.characterId, myMood);
 
-        this.els.activeView.classList.toggle('is-hidden', !(isGuessing || isCountdown));
-        this.els.resultsView.classList.toggle('is-hidden', !isResults);
-        this.els.gameOverView.classList.toggle('is-hidden', !isGameOver);
+        this.els.activeView.classList.toggle('is-hidden', !showGameTab || !(isGuessing || isCountdown));
+        this.els.resultsView.classList.toggle('is-hidden', !showGameTab || !isResults);
+        this.els.gameOverView.classList.toggle('is-hidden', !showGameTab || !isGameOver);
 
         if (isGuessing || isCountdown)
         {
@@ -199,6 +244,7 @@ export class PlayerGameView
                             <strong>•</strong>
                             <strong data-el="playerPoints">0 pts</strong>
                         </span>
+                        <button type="button" class="tori-header-btn is-hidden" data-el="playerPauseBtn">⏸ Pause</button>
                         <button type="button" class="tori-header-btn" data-el="muteBtn" aria-label="Toggle sound">🔊</button>
                         <button type="button" class="tori-header-btn" data-el="leaveBtn">Leave</button>
                     </div>
@@ -208,6 +254,59 @@ export class PlayerGameView
             <main class="tori-player-main">
                 <div class="tori-player-card">
                     <div class="tori-notice-toast is-hidden" data-el="noticeBanner"></div>
+
+                    <!-- Player-Host (VIP) Mobile Tabs: Game | Settings | Give Host -->
+                    <div class="tori-vip-tabs is-hidden" role="tablist" aria-label="Host Controls" style="margin-bottom: 14px;" data-el="vipTabsBar">
+                        <button type="button" role="tab" class="tori-vip-tab is-active" data-vip-tab="game" aria-selected="true">
+                            Game
+                        </button>
+                        <button type="button" role="tab" class="tori-vip-tab" data-vip-tab="settings" aria-selected="false">
+                            Settings
+                        </button>
+                        <button type="button" role="tab" class="tori-vip-tab" data-vip-tab="give_host" aria-selected="false">
+                            Give Host
+                        </button>
+                    </div>
+
+                    <!-- Player-Host Settings / Live Controls Tab -->
+                    <div class="tori-player-section is-hidden" data-el="vipSettingsView">
+                        <div class="tori-vip-panel-head">
+                            <h3>👑 Host Controls</h3>
+                            <span class="tori-vip-status-pill" data-el="vipPhasePill">In Game</span>
+                        </div>
+                        <div class="tori-vip-controls-stack">
+                            <button type="button" class="tori-btn tori-btn--secondary" data-el="vipPauseBtn">
+                                ⏸ Pause Game
+                            </button>
+                            <button type="button" class="tori-btn tori-btn--secondary" data-el="vipSkipBtn">
+                                Skip Phase →
+                            </button>
+                            <button type="button" class="tori-btn tori-btn--primary is-hidden" data-el="vipNextRoundBtn">
+                                Next Round →
+                            </button>
+                            <button type="button" class="tori-btn tori-btn--primary is-hidden" data-el="vipPlayAgainBtn">
+                                ▶ Play Again
+                            </button>
+                            <button type="button" class="tori-btn tori-btn--secondary is-hidden" data-el="vipQrToggleBtn">
+                                🔍 Enlarge QR on Screen
+                            </button>
+                            <button type="button" class="tori-btn tori-btn--ghost" data-el="vipReturnLobbyBtn">
+                                ← Return to Lobby & Settings
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Player-Host Give Host Tab -->
+                    <div class="tori-player-section is-hidden" data-el="vipGiveHostView">
+                        <div class="tori-vip-panel-head">
+                            <h3>👑 Give Host Title</h3>
+                        </div>
+                        <p class="tori-helper" style="margin-bottom: 12px;">Pick another player to hand over all host controls.</p>
+                        <div class="tori-vip-targets-list" data-el="vipTargetsList"></div>
+                        <p class="tori-empty-players is-hidden" data-el="vipNoTargetsMsg">
+                            No other connected players right now.
+                        </p>
+                    </div>
 
                     <!-- TIMED GUESSING VIEW & 3-2-1 COUNTDOWN -->
                     <div class="tori-player-section is-hidden" data-el="activeView">
@@ -380,6 +479,22 @@ export class PlayerGameView
                     </div>
                 </div>
             </main>
+
+            <!-- SafetyQuip Confirmation Modal -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-safetyquip-title" data-el="safetyQuipModal">
+                <div class="tori-confirm-dialog">
+                    <h2 id="toripeli-safetyquip-title">⚡ Use SafetyQuip?</h2>
+                    <p>This will submit an automatic title from the listing, <strong>lock in your answer</strong>, and award <strong>half points</strong>.</p>
+                    <div class="tori-confirm-actions">
+                        <button type="button" class="tori-btn tori-btn--ghost" data-el="cancelSafetyQuipBtn">
+                            Cancel
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--safety" data-el="confirmSafetyQuipBtn">
+                            ⚡ Lock In
+                        </button>
+                    </div>
+                </div>
+            </div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -396,9 +511,28 @@ export class PlayerGameView
             gameOverChar: q('[data-el="gameOverChar"]'),
             playerName: q('[data-el="playerName"]'),
             playerPoints: q('[data-el="playerPoints"]'),
+            playerPauseBtn: q('[data-el="playerPauseBtn"]'),
             muteBtn: q('[data-el="muteBtn"]'),
             leaveBtn: q('[data-el="leaveBtn"]'),
             noticeBanner: q('[data-el="noticeBanner"]'),
+
+            vipTabsBar: q('[data-el="vipTabsBar"]'),
+            vipTabButtons: Array.from(this.root.querySelectorAll('[data-vip-tab]')),
+            vipSettingsView: q('[data-el="vipSettingsView"]'),
+            vipPhasePill: q('[data-el="vipPhasePill"]'),
+            vipPauseBtn: q('[data-el="vipPauseBtn"]'),
+            vipSkipBtn: q('[data-el="vipSkipBtn"]'),
+            vipNextRoundBtn: q('[data-el="vipNextRoundBtn"]'),
+            vipPlayAgainBtn: q('[data-el="vipPlayAgainBtn"]'),
+            vipQrToggleBtn: q('[data-el="vipQrToggleBtn"]'),
+            vipReturnLobbyBtn: q('[data-el="vipReturnLobbyBtn"]'),
+            vipGiveHostView: q('[data-el="vipGiveHostView"]'),
+            vipTargetsList: q('[data-el="vipTargetsList"]'),
+            vipNoTargetsMsg: q('[data-el="vipNoTargetsMsg"]'),
+
+            safetyQuipModal: q('[data-el="safetyQuipModal"]'),
+            cancelSafetyQuipBtn: q('[data-el="cancelSafetyQuipBtn"]'),
+            confirmSafetyQuipBtn: q('[data-el="confirmSafetyQuipBtn"]'),
 
             activeView: q('[data-el="activeView"]'),
             pausedBanner: q('[data-el="pausedBanner"]'),
@@ -536,12 +670,101 @@ export class PlayerGameView
             this.roomManager.submitTitle(raw);
         });
 
+        this.els.playerPauseBtn.addEventListener('click', () =>
+        {
+            this.roomManager.togglePause();
+        });
+
+        for (const btn of this.els.vipTabButtons)
+        {
+            btn.addEventListener('click', () =>
+            {
+                const tab = btn.getAttribute('data-vip-tab');
+                if (tab)
+                {
+                    this._vipTab = tab;
+                    if (this._lastState)
+                    {
+                        this.render(this._lastState);
+                    }
+                }
+            });
+        }
+
+        this.els.vipPauseBtn.addEventListener('click', () =>
+        {
+            this.roomManager.togglePause();
+        });
+
+        this.els.vipSkipBtn.addEventListener('click', () =>
+        {
+            this._vipTab = 'game';
+            this.roomManager.skipCurrentPhase();
+        });
+
+        this.els.vipNextRoundBtn.addEventListener('click', () =>
+        {
+            this._vipTab = 'game';
+            this.roomManager.nextRound();
+        });
+
+        this.els.vipPlayAgainBtn.addEventListener('click', () =>
+        {
+            this._vipTab = 'game';
+            this.roomManager.launchGame();
+        });
+
+        this.els.vipQrToggleBtn.addEventListener('click', () =>
+        {
+            this.roomManager.toggleQrModal();
+        });
+
+        this.els.vipReturnLobbyBtn.addEventListener('click', () =>
+        {
+            this._vipTab = 'game';
+            this.roomManager.returnToLobby();
+        });
+
+        this.els.vipTargetsList.addEventListener('click', (event) =>
+        {
+            const btn = event.target.closest('[data-give-host-id]');
+            if (!btn)
+            {
+                return;
+            }
+            const targetId = btn.getAttribute('data-give-host-id');
+            if (targetId)
+            {
+                this._vipTab = 'game';
+                this.roomManager.transferHostPlayer(targetId);
+            }
+        });
+
         this.els.safetyQuipBtn.addEventListener('click', () =>
         {
             if (this.els.safetyQuipBtn.disabled)
             {
                 return;
             }
+            this.els.safetyQuipModal.classList.remove('is-hidden');
+        });
+
+        this.els.cancelSafetyQuipBtn.addEventListener('click', () =>
+        {
+            this.els.safetyQuipModal.classList.add('is-hidden');
+        });
+
+        this.els.safetyQuipModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.safetyQuipModal)
+            {
+                this.els.safetyQuipModal.classList.add('is-hidden');
+            }
+        });
+
+        this.els.confirmSafetyQuipBtn.addEventListener('click', () =>
+        {
+            this.els.safetyQuipModal.classList.add('is-hidden');
             this.els.titleInputError.classList.add('is-hidden');
             this.els.titleInput.value = '';
             soundFX.playGuess();
@@ -1031,11 +1254,30 @@ export class PlayerGameView
         {
             this.els.guessForm.classList.add('is-hidden');
             this.els.voteStage.classList.add('is-hidden');
-            this.els.titleForm.classList.remove('is-hidden');
 
             this.els.maxPointsText.textContent = isFunniest
                 ? 'Rank Best → Worst'
                 : `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+
+            const isLockedTitle = Boolean(cr.titleLocked);
+            if (isLockedTitle)
+            {
+                this.els.titleForm.classList.add('is-hidden');
+                this.els.safetyQuipModal.classList.add('is-hidden');
+                const stampKey = `write-locked:${cr.titleText}`;
+                this.els.savedBox.classList.remove('is-hidden');
+                this.els.savedText.textContent = cr.usedSafetyQuip
+                    ? `⚡ Locked in (SafetyQuip): “${cr.titleText}”`
+                    : `Locked in: “${cr.titleText}”`;
+                if (this._lastSavedStampKey !== stampKey)
+                {
+                    this._lastSavedStampKey = stampKey;
+                    replayImpactAnimation(this.els.savedBox, 'tori-anim-stamp');
+                }
+                return;
+            }
+
+            this.els.titleForm.classList.remove('is-hidden');
             this.els.titleInput.placeholder = isFunniest
                 ? 'Write the funniest title for this listing...'
                 : 'Guess the real title or write a convincing fake...';
@@ -1070,6 +1312,7 @@ export class PlayerGameView
             this.els.titleForm.classList.add('is-hidden');
             this.els.savedBox.classList.add('is-hidden');
             this.els.voteStage.classList.remove('is-hidden');
+            this.els.voteChoicesList.classList.toggle('tori-vote-list--ranked', isFunniest);
 
             this._isFunniestVote = isFunniest;
             this._isVotePaused = disabled;
@@ -1256,6 +1499,78 @@ export class PlayerGameView
         {
             this.els.savedBox.classList.add('is-hidden');
             this.els.submitGuessLabel.textContent = 'Guess';
+        }
+    }
+
+    _renderVipPanels (state, { isGuessing, isCountdown, isResults, isGameOver, isTimedPhase })
+    {
+        const showSettings = this._vipTab === 'settings';
+        const showGiveHost = this._vipTab === 'give_host';
+        this.els.vipSettingsView.classList.toggle('is-hidden', !showSettings);
+        this.els.vipGiveHostView.classList.toggle('is-hidden', !showGiveHost);
+
+        if (showSettings)
+        {
+            const statusText = state.paused
+                ? '⏸ Paused'
+                : (isGameOver ? 'Final Scoreboard' : `Round ${state.currentRound}/${state.totalRounds}`);
+            this.els.vipPhasePill.textContent = statusText;
+
+            this.els.vipPauseBtn.classList.toggle('is-hidden', !isTimedPhase);
+            this.els.vipPauseBtn.textContent = state.paused ? '▶ Resume Game' : '⏸ Pause Game';
+
+            this.els.vipSkipBtn.classList.toggle('is-hidden', !(isGuessing || isCountdown));
+
+            this.els.vipNextRoundBtn.classList.toggle('is-hidden', !isResults);
+            if (isResults)
+            {
+                this.els.vipNextRoundBtn.textContent = state.currentRound >= state.totalRounds
+                    ? 'Final Scoreboard →'
+                    : 'Next Round →';
+            }
+
+            this.els.vipPlayAgainBtn.classList.toggle('is-hidden', !isGameOver);
+            if (isGameOver)
+            {
+                const avail = state.availableListingCount ?? 0;
+                this.els.vipPlayAgainBtn.disabled = avail === 0;
+                this.els.vipPlayAgainBtn.textContent = avail === 0 ? 'No Unused Listings Left' : '▶ Play Again';
+            }
+
+            const isOnline = state.mode === 'online';
+            this.els.vipQrToggleBtn.classList.toggle('is-hidden', !isOnline);
+            if (isOnline)
+            {
+                this.els.vipQrToggleBtn.textContent = state.qrModalOpen
+                    ? '✕ Shrink QR on Screen'
+                    : '🔍 Enlarge QR on Screen';
+            }
+        }
+
+        if (showGiveHost)
+        {
+            const targets = Array.isArray(state.hostTargets) ? state.hostTargets : [];
+            const targetsKey = targets.map((t) => `${t.id}|${t.name}|${t.characterId}`).join(';');
+            this.els.vipNoTargetsMsg.classList.toggle('is-hidden', targets.length > 0);
+            if (this._lastVipTargetsKey !== targetsKey)
+            {
+                this._lastVipTargetsKey = targetsKey;
+                this.els.vipTargetsList.innerHTML = targets.map((t) => `
+                    <div class="tori-vip-target-row">
+                        <div class="tori-vip-target-info">
+                            ${renderQuiplashAvatarHtml(t.characterId, { mood: 'idle', size: 'sm' })}
+                            <span class="tori-vip-target-name">${escapeHtml(t.name)}</span>
+                        </div>
+                        <button type="button" class="tori-btn tori-btn--secondary tori-vip-give-btn" data-give-host-id="${escapeHtml(t.id)}">
+                            Give Host
+                        </button>
+                    </div>
+                `).join('');
+            }
+        }
+        else
+        {
+            this._lastVipTargetsKey = null;
         }
     }
 
