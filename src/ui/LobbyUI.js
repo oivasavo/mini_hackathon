@@ -598,6 +598,17 @@ export class LobbyUI {
                                                 >+5</button>
                                             </div>
                                         </div>
+                                        <div class="tori-timer-row">
+                                            <span class="tori-timer-row-label">Spy listing view</span>
+                                            <div class="tori-spy-view-pills" data-el="spyViewButtons">
+                                                <button type="button" class="tori-round-pill tori-spy-view-pill is-active" data-spy-view-mode="grid">
+                                                    Grid
+                                                </button>
+                                                <button type="button" class="tori-round-pill tori-spy-view-pill" data-spy-view-mode="swipe">
+                                                    Swipe
+                                                </button>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div class="tori-scoring-divider"></div>
                                     <div class="tori-spy-toggles-stack">
@@ -626,6 +637,21 @@ export class LobbyUI {
                                             <span class="tori-bonus-toggle-text">
                                                 <span class="tori-bonus-toggle-title">Mine out picture</span>
                                                 <span class="tori-bonus-toggle-sub">Non-spies mine away white blocks to reveal the listing</span>
+                                            </span>
+                                            <span class="tori-switch" aria-hidden="true">
+                                                <span class="tori-switch-thumb"></span>
+                                            </span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="tori-bonus-toggle"
+                                            role="switch"
+                                            aria-checked="false"
+                                            data-el="spyAllSpiesBtn"
+                                        >
+                                            <span class="tori-bonus-toggle-text">
+                                                <span class="tori-bonus-toggle-title">Everyone is a Spy (Debug)</span>
+                                                <span class="tori-bonus-toggle-sub">Give every player the Spy view for testing</span>
                                             </span>
                                             <span class="tori-switch" aria-hidden="true">
                                                 <span class="tori-switch-thumb"></span>
@@ -925,8 +951,10 @@ export class LobbyUI {
             spyOptionsPanel: q('[data-el="spyOptionsPanel"]'),
             spyCountStepButtons: Array.from(this.root.querySelectorAll('[data-spy-count-step]')),
             spyCountInput: q('[data-el="spyCountInput"]'),
+            spyViewButtons: Array.from(this.root.querySelectorAll('[data-spy-view-mode]')),
             spyAutoElimBtn: q('[data-el="spyAutoElimBtn"]'),
             spyMineRevealBtn: q('[data-el="spyMineRevealBtn"]'),
+            spyAllSpiesBtn: q('[data-el="spyAllSpiesBtn"]'),
             hostEmojiSpamBox: q('[data-el="hostEmojiSpamBox"]'),
             emojiSpamBtn: q('[data-el="emojiSpamBtn"]'),
             hostCategoriesBox: q('[data-el="hostCategoriesBox"]'),
@@ -1245,12 +1273,25 @@ export class LobbyUI {
             }
         });
 
+        for (const btn of this.els.spyViewButtons) {
+            btn.addEventListener('click', () => {
+                const mode = btn.getAttribute('data-spy-view-mode');
+                if (mode) {
+                    this.roomManager.setSpyViewMode(mode);
+                }
+            });
+        }
+
         this.els.spyAutoElimBtn.addEventListener('click', () => {
             this.roomManager.toggleSpyAutoEliminate();
         });
 
         this.els.spyMineRevealBtn.addEventListener('click', () => {
             this.roomManager.toggleSpyMineReveal();
+        });
+
+        this.els.spyAllSpiesBtn.addEventListener('click', () => {
+            this.roomManager.toggleSpyAllSpies();
         });
 
         this.els.emojiSpamBtn.addEventListener('click', () => {
@@ -1815,8 +1856,10 @@ export class LobbyUI {
         this._lastSpyDurationMin = spyDurationMin;
         const spyCandidateCount = state.spyCandidateCount ?? SPY_CANDIDATE_COUNT;
         this._lastSpyCandidateCount = spyCandidateCount;
+        const spyViewMode = state.spyViewMode === 'swipe' ? 'swipe' : 'grid';
         const spyAutoElim = Boolean(state.spyAutoEliminate);
         const spyMineReveal = Boolean(state.spyMineReveal);
+        const spyAllSpies = Boolean(state.spyAllSpies);
         const emojiSpamOn = state.emojiSpamEnabled !== false;
 
         this.els.bannerSubtitle.textContent = isScammersMode
@@ -1904,10 +1947,14 @@ export class LobbyUI {
                     : spyDurationMin >= MAX_SPY_DURATION_MIN;
             }
 
-            const spySummaryParts = [`${spyCandidateCount} listings`];
+            const spySummaryParts = [`${spyCandidateCount} listings`, spyViewMode === 'swipe' ? 'swipe' : 'grid'];
             if (spyAutoElim) spySummaryParts.push('auto cross-out');
             if (spyMineReveal) spySummaryParts.push('mine photo');
+            if (spyAllSpies) spySummaryParts.push('all spies');
             this.els.spyOptionsSummaryText.textContent = spySummaryParts.join(' • ');
+            for (const btn of this.els.spyViewButtons) {
+                btn.classList.toggle('is-active', btn.getAttribute('data-spy-view-mode') === spyViewMode);
+            }
             if (document.activeElement !== this.els.spyCountInput) {
                 this.els.spyCountInput.value = String(spyCandidateCount);
             }
@@ -1921,6 +1968,8 @@ export class LobbyUI {
             this.els.spyAutoElimBtn.setAttribute('aria-checked', String(spyAutoElim));
             this.els.spyMineRevealBtn.classList.toggle('is-active', spyMineReveal);
             this.els.spyMineRevealBtn.setAttribute('aria-checked', String(spyMineReveal));
+            this.els.spyAllSpiesBtn.classList.toggle('is-active', spyAllSpies);
+            this.els.spyAllSpiesBtn.setAttribute('aria-checked', String(spyAllSpies));
 
             this.els.emojiSpamBtn.classList.toggle('is-active', emojiSpamOn);
             this.els.emojiSpamBtn.setAttribute('aria-checked', String(emojiSpamOn));

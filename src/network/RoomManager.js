@@ -293,6 +293,8 @@ export class RoomManager
                 return this.engine.setSpyDurationMin(payload.minutes);
             case 'setSpyCandidateCount':
                 return this.engine.setSpyCandidateCount(payload.count);
+            case 'setSpyViewMode':
+                return this.engine.setSpyViewMode(payload.mode);
             case 'setSpyAutoEliminate':
                 return this.engine.setSpyAutoEliminate(payload.enabled);
             case 'toggleSpyAutoEliminate':
@@ -301,6 +303,10 @@ export class RoomManager
                 return this.engine.setSpyMineReveal(payload.enabled);
             case 'toggleSpyMineReveal':
                 return this.engine.toggleSpyMineReveal();
+            case 'setSpyAllSpies':
+                return this.engine.setSpyAllSpies(payload.enabled);
+            case 'toggleSpyAllSpies':
+                return this.engine.toggleSpyAllSpies();
             case 'setEmojiSpamEnabled':
                 return this.engine.setEmojiSpamEnabled(payload.enabled);
             case 'toggleEmojiSpam':
@@ -392,6 +398,15 @@ export class RoomManager
         return this._sendPlayerHostControl('setSpyCandidateCount', { count });
     }
 
+    setSpyViewMode (mode)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyViewMode(mode);
+        }
+        return this._sendPlayerHostControl('setSpyViewMode', { mode });
+    }
+
     setSpyAutoEliminate (enabled)
     {
         if (this.role === 'host' && this.engine)
@@ -426,6 +441,24 @@ export class RoomManager
             return this.engine.toggleSpyMineReveal();
         }
         return this._sendPlayerHostControl('toggleSpyMineReveal');
+    }
+
+    setSpyAllSpies (enabled)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyAllSpies(enabled);
+        }
+        return this._sendPlayerHostControl('setSpyAllSpies', { enabled });
+    }
+
+    toggleSpyAllSpies ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.toggleSpyAllSpies();
+        }
+        return this._sendPlayerHostControl('toggleSpyAllSpies');
     }
 
     setEmojiSpamEnabled (enabled)

@@ -922,7 +922,9 @@ export class HostGameView
             if (isSpyTori)
             {
                 this.els.phaseTitle.textContent = 'spyTori • Find the Spy';
-                this.els.maxPointsText.textContent = '1 Spy Among Players';
+                this.els.maxPointsText.textContent = state.spyAllSpies
+                    ? 'Everyone is a Spy (Debug)'
+                    : '1 Spy Among Players';
                 this.els.skipPhaseBtn.textContent = 'Tally Votes →';
             }
             else if (isFunniest)
@@ -1752,10 +1754,10 @@ export class HostGameView
             <div class="tori-spy-outcome-grid">
                 <div class="tori-spy-outcome-col">
                     <div class="tori-spy-reveal-box">
-                        <span class="tori-spy-box-kicker">The Spy Was</span>
+                        <span class="tori-spy-box-kicker">${outcome.allSpies ? 'All Spies (Debug)' : 'The Spy Was'}</span>
                         <div class="tori-spy-hero">
                             ${spyAvatarHtml}
-                            <div class="tori-spy-hero-name">${escapeHtml(spy ? spy.name : 'Unknown')}</div>
+                            <div class="tori-spy-hero-name">${escapeHtml(outcome.allSpies ? 'Everyone!' : (spy ? spy.name : 'Unknown'))}</div>
                         </div>
                         ${wrongVotedHtml}
                     </div>

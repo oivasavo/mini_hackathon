@@ -108,6 +108,11 @@ export class PlayerGameView
         this._spySearchQuery = '';
         this._spyInspectingId = null;
         this._spyGuessArmed = false;
+        this._spyViewMode = 'grid';
+        this._spyShowCrossedOnly = false;
+        this._spySwipeIndex = 0;
+        this._spySwipeDrag = null;
+        this._spySwipeAnimating = false;
         this._spyMineRoundKey = null;
         this._spyMinedBlocks = new Set();
         this._isMiningPointerDown = false;
@@ -162,6 +167,11 @@ export class PlayerGameView
         this._spySearchQuery = '';
         this._spyInspectingId = null;
         this._spyGuessArmed = false;
+        this._spyViewMode = 'grid';
+        this._spyShowCrossedOnly = false;
+        this._spySwipeIndex = 0;
+        this._spySwipeDrag = null;
+        this._spySwipeAnimating = false;
         this._spyMineRoundKey = null;
         this._spyMinedBlocks.clear();
         this._isMiningPointerDown = false;
@@ -484,13 +494,32 @@ export class PlayerGameView
                                 </p>
                             </div>
 
-                            <!-- spyTori Scrollable 2-Column Listing Reference & Guess Browser (Spy only) -->
+                            <!-- spyTori Listing Reference & Guess Browser (Spy only: Grid or Tinder Swipe) -->
                             <div class="tori-spy-listings-stage is-hidden" data-el="spyListingsStage">
                                 <div class="tori-spy-listings-head">
-                                    <span class="tori-spy-vote-title">Possible Listings</span>
-                                    <span class="tori-player-count" data-el="spyListingsCount">30 left</span>
+                                    <span class="tori-spy-vote-title" data-el="spyListingsHeading">Possible Listings</span>
+                                    <div class="tori-spy-head-right">
+                                        <button type="button" class="tori-spy-filter-btn" data-el="spyCrossedFilterBtn">
+                                            ✕ Crossed (0)
+                                        </button>
+                                        <span class="tori-player-count" data-el="spyListingsCount">30 left</span>
+                                    </div>
                                 </div>
                                 <div class="tori-spy-listings-grid" data-el="spyListingsGrid"></div>
+                                <div class="tori-spy-swipe-stage is-hidden" data-el="spySwipeStage">
+                                    <div class="tori-spy-swipe-deck" data-el="spySwipeDeck"></div>
+                                    <div class="tori-spy-swipe-controls" data-el="spySwipeControls">
+                                        <button type="button" class="tori-btn tori-spy-swipe-btn tori-spy-swipe-btn--left" data-el="spySwipeLeftBtn">
+                                            ✕ Cross Out
+                                        </button>
+                                        <button type="button" class="tori-btn tori-spy-swipe-btn tori-spy-swipe-btn--info" data-el="spySwipeInfoBtn">
+                                            ℹ Info / Guess
+                                        </button>
+                                        <button type="button" class="tori-btn tori-spy-swipe-btn tori-spy-swipe-btn--right" data-el="spySwipeRightBtn">
+                                            Keep →
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- Compact Listing Clue -->
@@ -772,8 +801,16 @@ export class PlayerGameView
             spyCardCategory: q('[data-el="spyCardCategory"]'),
             spyCardTip: q('[data-el="spyCardTip"]'),
             spyListingsStage: q('[data-el="spyListingsStage"]'),
+            spyListingsHeading: q('[data-el="spyListingsHeading"]'),
+            spyCrossedFilterBtn: q('[data-el="spyCrossedFilterBtn"]'),
             spyListingsCount: q('[data-el="spyListingsCount"]'),
             spyListingsGrid: q('[data-el="spyListingsGrid"]'),
+            spySwipeStage: q('[data-el="spySwipeStage"]'),
+            spySwipeDeck: q('[data-el="spySwipeDeck"]'),
+            spySwipeControls: q('[data-el="spySwipeControls"]'),
+            spySwipeLeftBtn: q('[data-el="spySwipeLeftBtn"]'),
+            spySwipeInfoBtn: q('[data-el="spySwipeInfoBtn"]'),
+            spySwipeRightBtn: q('[data-el="spySwipeRightBtn"]'),
             spyGuessModal: q('[data-el="spyGuessModal"]'),
             spyGuessModalCat: q('[data-el="spyGuessModalCat"]'),
             spyGuessModalCloseBtn: q('[data-el="spyGuessModalCloseBtn"]'),
@@ -1071,6 +1108,62 @@ export class PlayerGameView
             }
             replayImpactAnimation(btn, 'tori-anim-emoji-tap');
             this.roomManager.sendEmojiSpam(emoji);
+        });
+
+        this.els.spyCrossedFilterBtn.addEventListener('click', () =>
+        {
+            this._spyShowCrossedOnly = !this._spyShowCrossedOnly;
+            this._spySwipeIndex = 0;
+            this._renderSpyBrowser();
+        });
+
+        this.els.spySwipeDeck.addEventListener('pointerdown', (event) => this._handleSwipePointerDown(event));
+        this.els.spySwipeDeck.addEventListener('pointermove', (event) => this._handleSwipePointerMove(event));
+        this.els.spySwipeDeck.addEventListener('pointerup', (event) => this._handleSwipePointerEnd(event));
+        this.els.spySwipeDeck.addEventListener('pointercancel', (event) => this._handleSwipePointerEnd(event));
+
+        this.els.spySwipeDeck.addEventListener('click', (event) =>
+        {
+            const switchBtn = event.target.closest('[data-spy-switch-filter]');
+            if (switchBtn)
+            {
+                this._spyShowCrossedOnly = !this._spyShowCrossedOnly;
+                this._spySwipeIndex = 0;
+                this._renderSpyBrowser();
+            }
+        });
+
+        this.els.spySwipeLeftBtn.addEventListener('click', () =>
+        {
+            if (this._spySwipeAnimating) return;
+            if (this._spyShowCrossedOnly)
+            {
+                const deck = this._getSpySwipeDeck();
+                if (deck.length > 0)
+                {
+                    this._spySwipeIndex = (this._spySwipeIndex - 1 + deck.length) % deck.length;
+                    this._renderSpySwipeDeck();
+                }
+                return;
+            }
+            this._triggerSwipeButtonAction('left');
+        });
+
+        this.els.spySwipeInfoBtn.addEventListener('click', () =>
+        {
+            const deck = this._getSpySwipeDeck();
+            if (deck.length === 0) return;
+            const current = deck[this._spySwipeIndex % deck.length];
+            if (current)
+            {
+                this._openSpyGuessModal(current.id);
+            }
+        });
+
+        this.els.spySwipeRightBtn.addEventListener('click', () =>
+        {
+            if (this._spySwipeAnimating) return;
+            this._triggerSwipeButtonAction('right');
         });
 
         this.els.spyListingsGrid.addEventListener('click', (event) =>
@@ -1586,6 +1679,10 @@ export class PlayerGameView
             this._spyEliminatedIds.clear();
             this._spyAutoEliminatedIds.clear();
             this._spySearchQuery = '';
+            this._spyShowCrossedOnly = false;
+            this._spySwipeIndex = 0;
+            this._spySwipeDrag = null;
+            this._spySwipeAnimating = false;
             this._spyMineRoundKey = null;
             this._spyMinedBlocks.clear();
             this._closeSpyGuessModal();
@@ -1752,13 +1849,19 @@ export class PlayerGameView
 
                 const candidates = Array.isArray(state.spyCandidateListings) ? state.spyCandidateListings : [];
                 const autoElimList = Array.isArray(state.spyAutoEliminatedIds) ? state.spyAutoEliminatedIds : [];
-                this.els.spyCardTip.textContent = `1 of the ${candidates.length} pictures below is the secret item. Tap a picture for title & bio, or to guess it — wrong guess loses!`;
+                const viewMode = state.spyViewMode === 'swipe' ? 'swipe' : 'grid';
+                this.els.spyCardTip.textContent = viewMode === 'swipe'
+                    ? `Swipe right to keep, swipe left to cross out — loops infinitely. Tap a picture for title, bio & to guess!`
+                    : `1 of the ${candidates.length} pictures below is the secret item. Tap a picture for title & bio, or to guess it — wrong guess loses!`;
                 this.els.spyListingsStage.classList.toggle('is-hidden', candidates.length === 0);
 
                 if (candidates.length > 0)
                 {
                     const listingsKey = candidates.map((c) => c.id).join(',');
                     const autoElimKey = autoElimList.join(',');
+                    const viewModeChanged = this._spyViewMode !== viewMode;
+                    this._spyViewMode = viewMode;
+
                     if (this._lastSpyListingsKey !== listingsKey)
                     {
                         this._lastSpyListingsKey = listingsKey;
@@ -1766,13 +1869,35 @@ export class PlayerGameView
                         this._spyCandidates = candidates;
                         this._spyEliminatedIds.clear();
                         this._spyAutoEliminatedIds = new Set(autoElimList);
-                        this._renderSpyListingsGrid();
+                        this._spyShowCrossedOnly = false;
+                        this._spySwipeIndex = 0;
+                        this._spySwipeDrag = null;
+                        this._spySwipeAnimating = false;
+                        this._renderSpyBrowser();
+                    }
+                    else if (viewModeChanged)
+                    {
+                        this._renderSpyBrowser();
                     }
                     else if (this._lastSpyAutoElimKey !== autoElimKey)
                     {
                         this._lastSpyAutoElimKey = autoElimKey;
                         this._spyAutoEliminatedIds = new Set(autoElimList);
-                        this._syncSpyListingsElimClasses();
+                        if (this._spyViewMode === 'swipe')
+                        {
+                            if (!this._spySwipeDrag && !this._spySwipeAnimating)
+                            {
+                                this._renderSpyBrowser();
+                            }
+                        }
+                        else if (this._spyShowCrossedOnly)
+                        {
+                            this._renderSpyBrowser();
+                        }
+                        else
+                        {
+                            this._syncSpyListingsElimClasses();
+                        }
                     }
                 }
                 if (this._spyInspectingId)
@@ -2235,6 +2360,60 @@ export class PlayerGameView
         }
     }
 
+    _isSpyCandidateCrossed (listingId)
+    {
+        return this._spyEliminatedIds.has(listingId) || this._spyAutoEliminatedIds.has(listingId);
+    }
+
+    _getSpySwipeDeck ()
+    {
+        const candidates = this._spyCandidates || [];
+        if (this._spyShowCrossedOnly)
+        {
+            return candidates.filter((c) => this._isSpyCandidateCrossed(c.id));
+        }
+        return candidates.filter((c) => !this._isSpyCandidateCrossed(c.id));
+    }
+
+    _updateSpyHeaderCounters ()
+    {
+        const candidates = this._spyCandidates || [];
+        let crossedCount = 0;
+        for (const c of candidates)
+        {
+            if (this._isSpyCandidateCrossed(c.id))
+            {
+                crossedCount += 1;
+            }
+        }
+        const remainingCount = Math.max(0, candidates.length - crossedCount);
+        this.els.spyListingsCount.textContent = `${remainingCount} / ${candidates.length} left`;
+        this.els.spyListingsHeading.textContent = this._spyShowCrossedOnly
+            ? 'Crossed Out Only'
+            : 'Possible Listings';
+        this.els.spyCrossedFilterBtn.classList.toggle('is-active', this._spyShowCrossedOnly);
+        this.els.spyCrossedFilterBtn.textContent = this._spyShowCrossedOnly
+            ? `✕ Crossed (${crossedCount}) ✓`
+            : `✕ Crossed (${crossedCount})`;
+    }
+
+    _renderSpyBrowser ()
+    {
+        const isSwipe = this._spyViewMode === 'swipe';
+        this.els.spyListingsGrid.classList.toggle('is-hidden', isSwipe);
+        this.els.spySwipeStage.classList.toggle('is-hidden', !isSwipe);
+        this._updateSpyHeaderCounters();
+
+        if (isSwipe)
+        {
+            this._renderSpySwipeDeck();
+        }
+        else
+        {
+            this._renderSpyListingsGrid();
+        }
+    }
+
     _toggleSpyEliminated (listingId)
     {
         if (this._spyAutoEliminatedIds.has(listingId))
@@ -2249,21 +2428,20 @@ export class PlayerGameView
         {
             this._spyEliminatedIds.add(listingId);
         }
-        this._syncSpyListingsElimClasses();
+
+        if (this._spyViewMode === 'swipe' || this._spyShowCrossedOnly)
+        {
+            this._renderSpyBrowser();
+        }
+        else
+        {
+            this._syncSpyListingsElimClasses();
+        }
     }
 
     _syncSpyListingsElimClasses ()
     {
-        const candidates = this._spyCandidates || [];
-        let remainingCount = 0;
-        for (const c of candidates)
-        {
-            if (!this._spyEliminatedIds.has(c.id) && !this._spyAutoEliminatedIds.has(c.id))
-            {
-                remainingCount += 1;
-            }
-        }
-        this.els.spyListingsCount.textContent = `${remainingCount} / ${candidates.length} left`;
+        this._updateSpyHeaderCounters();
 
         for (const card of this.els.spyListingsGrid.querySelectorAll('[data-spy-listing-id]'))
         {
@@ -2296,13 +2474,20 @@ export class PlayerGameView
     _renderSpyListingsGrid ()
     {
         const candidates = this._spyCandidates || [];
-        if (candidates.length === 0)
+        const visible = this._spyShowCrossedOnly
+            ? candidates.filter((c) => this._isSpyCandidateCrossed(c.id))
+            : candidates;
+
+        if (visible.length === 0)
         {
-            this.els.spyListingsGrid.innerHTML = '';
+            this.els.spyListingsGrid.innerHTML = this._spyShowCrossedOnly
+                ? '<p class="tori-empty-players" style="grid-column: 1 / -1;">No crossed-out listings yet.</p>'
+                : '';
+            this._updateSpyHeaderCounters();
             return;
         }
 
-        this.els.spyListingsGrid.innerHTML = candidates.map((c) =>
+        this.els.spyListingsGrid.innerHTML = visible.map((c) =>
         {
             const isAuto = this._spyAutoEliminatedIds.has(c.id);
             const isManual = this._spyEliminatedIds.has(c.id);
@@ -2326,6 +2511,312 @@ export class PlayerGameView
         }).join('');
 
         this._syncSpyListingsElimClasses();
+    }
+
+    _renderSpySwipeDeck ()
+    {
+        this._updateSpyHeaderCounters();
+        const deck = this._getSpySwipeDeck();
+        const hasCards = deck.length > 0;
+        this.els.spySwipeControls.classList.toggle('is-hidden', !hasCards);
+
+        if (!hasCards)
+        {
+            this._spySwipeIndex = 0;
+            const msg = this._spyShowCrossedOnly
+                ? 'No crossed-out listings yet.'
+                : 'All listings are crossed out!';
+            const btnText = this._spyShowCrossedOnly
+                ? 'Back to Active Listings'
+                : 'Show Crossed Out Only';
+            this.els.spySwipeDeck.innerHTML = `
+                <div class="tori-spy-swipe-empty">
+                    <p>${msg}</p>
+                    <button type="button" class="tori-btn tori-btn--secondary" data-spy-switch-filter="1">${btnText}</button>
+                </div>
+            `;
+            return;
+        }
+
+        const idx = ((this._spySwipeIndex % deck.length) + deck.length) % deck.length;
+        this._spySwipeIndex = idx;
+        const current = deck[idx];
+        const next = deck.length > 1 ? deck[(idx + 1) % deck.length] : null;
+        const isCurrentAuto = this._spyAutoEliminatedIds.has(current.id);
+
+        const leftStampText = this._spyShowCrossedOnly ? 'NEXT →' : '✕ CROSS OUT';
+        const rightStampText = this._spyShowCrossedOnly
+            ? (isCurrentAuto ? 'NEXT →' : '↩ RESTORE')
+            : 'KEEP →';
+
+        const nextCardHtml = next
+            ? `
+                <div class="tori-spy-swipe-card tori-spy-swipe-card--back" aria-hidden="true">
+                    <div class="tori-spy-swipe-img-wrap">
+                        ${next.image ? `<img class="tori-spy-swipe-img" src="${escapeHtml(next.image)}" alt="" draggable="false" />` : ''}
+                    </div>
+                </div>
+            `
+            : '';
+
+        const statusBadgeHtml = this._spyShowCrossedOnly
+            ? `<span class="tori-spy-swipe-tag ${isCurrentAuto ? 'is-auto' : ''}">${isCurrentAuto ? '✕ Auto Fake' : '✕ Crossed Out'}</span>`
+            : '';
+
+        this.els.spySwipeDeck.innerHTML = `
+            ${nextCardHtml}
+            <div class="tori-spy-swipe-card tori-spy-swipe-card--top ${this._spyShowCrossedOnly ? 'is-crossed-card' : ''}" data-swipe-top-id="${escapeHtml(current.id)}">
+                <div class="tori-spy-swipe-meta">
+                    <span class="tori-spy-swipe-pos">${idx + 1} / ${deck.length}</span>
+                    ${statusBadgeHtml}
+                </div>
+                <div class="tori-spy-swipe-img-wrap">
+                    ${current.image ? `<img class="tori-spy-swipe-img" src="${escapeHtml(current.image)}" alt="Possible listing" draggable="false" />` : ''}
+                </div>
+                <div class="tori-spy-swipe-tap-hint">Tap photo for title, bio &amp; guess</div>
+                <div class="tori-spy-swipe-stamp tori-spy-swipe-stamp--left" data-el="swipeStampLeft">${leftStampText}</div>
+                <div class="tori-spy-swipe-stamp tori-spy-swipe-stamp--right" data-el="swipeStampRight">${rightStampText}</div>
+            </div>
+        `;
+
+        // Update action bar labels for Active vs Crossed-Out-Only mode
+        if (this._spyShowCrossedOnly)
+        {
+            this.els.spySwipeLeftBtn.textContent = '← Prev';
+            this.els.spySwipeRightBtn.textContent = isCurrentAuto ? 'Next →' : '↩ Restore';
+        }
+        else
+        {
+            this.els.spySwipeLeftBtn.textContent = '✕ Cross Out';
+            this.els.spySwipeRightBtn.textContent = 'Keep →';
+        }
+    }
+
+    _handleSwipePointerDown (event)
+    {
+        if (this._spyViewMode !== 'swipe' || this._spySwipeAnimating)
+        {
+            return;
+        }
+        if (event.button !== 0 && event.pointerType === 'mouse')
+        {
+            return;
+        }
+        const card = event.target.closest('[data-swipe-top-id]');
+        if (!card)
+        {
+            return;
+        }
+
+        try
+        {
+            card.setPointerCapture(event.pointerId);
+        }
+        catch (_)
+        {
+            // Ignore capture errors
+        }
+
+        this._spySwipeDrag = {
+            pointerId: event.pointerId,
+            card,
+            listingId: card.getAttribute('data-swipe-top-id'),
+            startX: event.clientX,
+            startY: event.clientY,
+            dx: 0,
+            dy: 0,
+            dragging: false,
+            moved: false
+        };
+        card.classList.add('is-dragging');
+    }
+
+    _handleSwipePointerMove (event)
+    {
+        const drag = this._spySwipeDrag;
+        if (!drag || event.pointerId !== drag.pointerId)
+        {
+            return;
+        }
+
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        drag.dx = dx;
+        drag.dy = dy;
+
+        if (!drag.moved && Math.hypot(dx, dy) > 8)
+        {
+            drag.moved = true;
+        }
+
+        if (!drag.dragging)
+        {
+            if (Math.abs(dx) < 6)
+            {
+                return;
+            }
+            if (Math.abs(dx) < Math.abs(dy) * 0.7)
+            {
+                return;
+            }
+            drag.dragging = true;
+        }
+
+        event.preventDefault();
+        const rot = Math.max(-22, Math.min(22, dx * 0.065));
+        drag.card.style.transform = `translate3d(${dx}px, ${dy * 0.16}px, 0) rotate(${rot}deg)`;
+
+        const leftStamp = drag.card.querySelector('[data-el="swipeStampLeft"]');
+        const rightStamp = drag.card.querySelector('[data-el="swipeStampRight"]');
+        const progress = Math.min(1, Math.max(0, (Math.abs(dx) - 18) / 72));
+        if (leftStamp) leftStamp.style.opacity = dx < 0 ? String(progress) : '0';
+        if (rightStamp) rightStamp.style.opacity = dx > 0 ? String(progress) : '0';
+    }
+
+    _handleSwipePointerEnd (event)
+    {
+        const drag = this._spySwipeDrag;
+        if (!drag || event.pointerId !== drag.pointerId)
+        {
+            return;
+        }
+
+        this._spySwipeDrag = null;
+        try
+        {
+            if (drag.card.hasPointerCapture && drag.card.hasPointerCapture(drag.pointerId))
+            {
+                drag.card.releasePointerCapture(drag.pointerId);
+            }
+        }
+        catch (_)
+        {
+            // Ignore
+        }
+
+        drag.card.classList.remove('is-dragging');
+
+        // Clean tap -> inspect full title, bio & guess modal
+        if (!drag.moved)
+        {
+            drag.card.style.transform = '';
+            if (drag.listingId)
+            {
+                this._openSpyGuessModal(drag.listingId);
+            }
+            return;
+        }
+
+        const THRESHOLD = 75;
+        if (drag.dx <= -THRESHOLD)
+        {
+            this._animateSwipeOut(drag.card, 'left', drag.listingId);
+            return;
+        }
+        if (drag.dx >= THRESHOLD)
+        {
+            this._animateSwipeOut(drag.card, 'right', drag.listingId);
+            return;
+        }
+
+        // Snap back to center
+        drag.card.style.transform = '';
+        const leftStamp = drag.card.querySelector('[data-el="swipeStampLeft"]');
+        const rightStamp = drag.card.querySelector('[data-el="swipeStampRight"]');
+        if (leftStamp) leftStamp.style.opacity = '0';
+        if (rightStamp) rightStamp.style.opacity = '0';
+    }
+
+    _triggerSwipeButtonAction (direction)
+    {
+        const card = this.els.spySwipeDeck.querySelector('[data-swipe-top-id]');
+        if (!card) return;
+        const listingId = card.getAttribute('data-swipe-top-id');
+        if (!listingId) return;
+        const stamp = card.querySelector(direction === 'left' ? '[data-el="swipeStampLeft"]' : '[data-el="swipeStampRight"]');
+        if (stamp) stamp.style.opacity = '1';
+        this._animateSwipeOut(card, direction, listingId);
+    }
+
+    _animateSwipeOut (card, direction, listingId)
+    {
+        if (this._spySwipeAnimating)
+        {
+            return;
+        }
+        this._spySwipeAnimating = true;
+        const tx = direction === 'left' ? -420 : 420;
+        const rot = direction === 'left' ? -20 : 20;
+        card.classList.add('is-flying');
+        card.style.transform = `translate3d(${tx}px, 18px, 0) rotate(${rot}deg)`;
+        card.style.opacity = '0';
+
+        setTimeout(() =>
+        {
+            this._spySwipeAnimating = false;
+            this._commitSwipeAction(direction, listingId);
+        }, 190);
+    }
+
+    _commitSwipeAction (direction, listingId)
+    {
+        const deckBefore = this._getSpySwipeDeck();
+        if (deckBefore.length === 0)
+        {
+            this._renderSpySwipeDeck();
+            return;
+        }
+
+        if (!this._spyShowCrossedOnly)
+        {
+            if (direction === 'left')
+            {
+                // Cross out item (stays in place so next item shifts into current index, looping seamlessly)
+                if (!this._spyAutoEliminatedIds.has(listingId))
+                {
+                    this._spyEliminatedIds.add(listingId);
+                }
+                const deckAfter = this._getSpySwipeDeck();
+                if (deckAfter.length > 0)
+                {
+                    this._spySwipeIndex = this._spySwipeIndex % deckAfter.length;
+                }
+                else
+                {
+                    this._spySwipeIndex = 0;
+                }
+            }
+            else
+            {
+                // Keep item -> advance infinitely through active deck
+                this._spySwipeIndex = (this._spySwipeIndex + 1) % deckBefore.length;
+            }
+        }
+        else
+        {
+            const isAuto = this._spyAutoEliminatedIds.has(listingId);
+            if (direction === 'right' && !isAuto)
+            {
+                // Restore manually crossed-out item back to active deck
+                this._spyEliminatedIds.delete(listingId);
+                const deckAfter = this._getSpySwipeDeck();
+                if (deckAfter.length > 0)
+                {
+                    this._spySwipeIndex = this._spySwipeIndex % deckAfter.length;
+                }
+                else
+                {
+                    this._spySwipeIndex = 0;
+                }
+            }
+            else
+            {
+                // Advance infinitely through crossed-out deck
+                this._spySwipeIndex = (this._spySwipeIndex + 1) % deckBefore.length;
+            }
+        }
+
+        this._renderSpySwipeDeck();
     }
 
     _openSpyGuessModal (listingId)
@@ -2689,8 +3180,8 @@ export class PlayerGameView
                     this.els.playerSpyOutcome.innerHTML = `
                         <div class="tori-player-spy-reason">${escapeHtml(reasonText)}</div>
                         <div class="tori-player-spy-who">
-                            <span>The Spy was:</span>
-                            <strong>🕵️ ${escapeHtml(spy ? spy.name : 'Unknown')}</strong>
+                            <span>${outcome.allSpies ? 'Mode:' : 'The Spy was:'}</span>
+                            <strong>🕵️ ${escapeHtml(outcome.allSpies ? 'Everyone (All Spies Debug)' : (spy ? spy.name : 'Unknown'))}</strong>
                         </div>
                         <div class="tori-spy-listing-box tori-spy-listing-box--compact">
                             <div class="tori-spy-listing-box-head">
