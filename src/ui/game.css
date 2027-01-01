@@ -4149,12 +4149,14 @@
 
 .tori-spy-listings-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    max-height: 46dvh;
+    grid-template-columns: repeat(2, 40%);
+    justify-content: space-evenly;
+    row-gap: 12px;
+    align-items: stretch;
+    max-height: 56dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 2px;
+    padding: 4px 0;
 }
 
 .tori-spy-cand-card {
@@ -4237,13 +4239,13 @@
 }
 
 .tori-spy-cand-thumb {
+    flex: 1 1 auto;
     width: 100%;
-    aspect-ratio: 1 / 1;
     background: #f8f5f5;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 4px;
+    padding: 0;
     box-sizing: border-box;
     overflow: hidden;
 }
@@ -4251,9 +4253,9 @@
 .tori-spy-cand-img {
     display: block;
     width: 100%;
-    height: 100%;
+    height: auto;
+    max-height: 45dvh;
     object-fit: contain;
-    border-radius: 6px;
 }
 
 /* Spy Listing Inspect & Guess Modal */
@@ -4575,4 +4577,282 @@
         opacity: 0.15;
         transform: translate3d(var(--emoji-drift, 0px), calc(100dvh + 120px), 0) rotate(var(--emoji-spin, 180deg)) scale(0.95);
     }
+}
+
+/* Lobby Spy View Mode Pills (Grid / Swipe) */
+.tori-spy-view-pills {
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(68px, 1fr));
+    gap: 6px;
+}
+
+.tori-spy-view-pill {
+    min-height: 36px;
+    padding: 4px 12px;
+    font-size: 13px;
+}
+
+/* Spy Header Right: Crossed-Out Only Toggle + Counter */
+.tori-spy-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.tori-spy-filter-btn {
+    appearance: none;
+    border: 1.5px solid #dfd0d2;
+    background: #ffffff;
+    color: var(--tori-ink);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.tori-spy-filter-btn:hover {
+    border-color: var(--tori-red);
+    color: var(--tori-red-dark);
+}
+
+.tori-spy-filter-btn.is-active {
+    background: #1f2429;
+    border-color: #1f2429;
+    color: #ffffff;
+}
+
+/* Tinder-Style Infinite Swipe Deck (Spy only) */
+.tori-spy-swipe-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tori-spy-swipe-stage.is-hidden,
+.tori-spy-listings-grid.is-hidden,
+.tori-spy-swipe-controls.is-hidden {
+    display: none;
+}
+
+.tori-spy-swipe-deck {
+    position: relative;
+    width: 100%;
+    height: min(46dvh, 360px);
+    min-height: 250px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 6px 4px;
+    box-sizing: border-box;
+    touch-action: pan-y;
+    user-select: none;
+}
+
+.tori-spy-swipe-card {
+    position: absolute;
+    inset: 6px 10px;
+    background: #ffffff;
+    border: 2px solid #e5cfd1;
+    border-radius: 16px;
+    box-shadow: 0 10px 26px rgba(31, 36, 41, 0.14);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.tori-spy-swipe-card--back {
+    transform: scale(0.94) translateY(10px);
+    opacity: 0.55;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.tori-spy-swipe-card--top {
+    z-index: 2;
+    cursor: grab;
+    touch-action: pan-y;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    will-change: transform;
+}
+
+.tori-spy-swipe-card--top.is-dragging {
+    cursor: grabbing;
+    transition: none;
+}
+
+.tori-spy-swipe-card--top.is-flying {
+    transition: transform 0.2s ease-out, opacity 0.18s ease-out;
+    pointer-events: none;
+}
+
+.tori-spy-swipe-card--top.is-crossed-card {
+    border-color: #fca5a5;
+    background: #fffafa;
+}
+
+.tori-spy-swipe-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px 4px;
+    flex-shrink: 0;
+}
+
+.tori-spy-swipe-pos {
+    font-size: 12px;
+    font-weight: 900;
+    color: var(--tori-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.tori-spy-swipe-tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #b91c1c;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.tori-spy-swipe-tag.is-auto {
+    background: #1f2429;
+    color: #ffffff;
+}
+
+.tori-spy-swipe-img-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    padding: 4px 10px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fbf8f8;
+    overflow: hidden;
+}
+
+.tori-spy-swipe-img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 8px;
+    pointer-events: none;
+    user-select: none;
+}
+
+.tori-spy-swipe-tap-hint {
+    text-align: center;
+    padding: 6px 10px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--tori-muted);
+    flex-shrink: 0;
+}
+
+.tori-spy-swipe-stamp {
+    position: absolute;
+    top: 38px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: 3px solid currentColor;
+    font-size: 16px;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
+.tori-spy-swipe-stamp--left {
+    right: 16px;
+    color: #dc2626;
+    transform: rotate(10deg);
+}
+
+.tori-spy-swipe-stamp--right {
+    left: 16px;
+    color: #16a34a;
+    transform: rotate(-10deg);
+}
+
+.tori-spy-swipe-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+}
+
+.tori-spy-swipe-btn {
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: 13px;
+    font-weight: 800;
+    border-radius: 12px;
+}
+
+.tori-spy-swipe-btn--left {
+    background: #fff0f1;
+    color: #b41822;
+    border: 1.5px solid #f7bcc1;
+}
+
+.tori-spy-swipe-btn--left:hover {
+    background: #ffe1e3;
+}
+
+.tori-spy-swipe-btn--info {
+    background: #ffffff;
+    color: var(--tori-ink);
+    border: 1.5px solid #d4d8df;
+}
+
+.tori-spy-swipe-btn--info:hover {
+    background: #f8fafc;
+    border-color: var(--tori-ink);
+}
+
+.tori-spy-swipe-btn--right {
+    background: #ecfdf5;
+    color: #15803d;
+    border: 1.5px solid #86efac;
+}
+
+.tori-spy-swipe-btn--right:hover {
+    background: #dcfce7;
+}
+
+.tori-spy-swipe-empty {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    padding: 18px;
+    border-radius: 14px;
+    background: #fffafa;
+    border: 2px dashed var(--tori-border);
+    box-sizing: border-box;
+}
+
+.tori-spy-swipe-empty p {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--tori-muted);
 }

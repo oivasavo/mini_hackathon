@@ -41,6 +41,7 @@ export const MAX_SPY_DURATION_MIN = 15;
 export const SPY_CANDIDATE_COUNT = 30;
 export const MIN_SPY_CANDIDATE_COUNT = 4;
 export const MAX_SPY_CANDIDATE_COUNT = 100;
+export const SPY_VIEW_MODES = Object.freeze(['grid', 'swipe']);
 
 export const EMOJI_SPAM_POOL = Object.freeze([
     '🔥', '😂', '💀', '👀', '🤡', '🤑', '😱', '🤯', '🕵️', '💎', '🚀', '💩',
@@ -157,8 +158,10 @@ export class GameEngine {
         };
         this.spyDurationMin = DEFAULT_SPY_DURATION_MIN;
         this.spyCandidateCount = SPY_CANDIDATE_COUNT;
+        this.spyViewMode = 'grid'; // 'grid' | 'swipe'
         this.spyAutoEliminate = false;
         this.spyMineReveal = false;
+        this.spyAllSpies = false;
         this.emojiSpamEnabled = true;
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
@@ -176,6 +179,7 @@ export class GameEngine {
         this.spyAutoElimOrder = []; // Shuffled decoy IDs eliminated progressively over time
         this.spyAutoEliminatedIds = []; // Decoy IDs already auto-crossed out
         this.spyGuessedListing = null; // Listing the spy guessed (if they took a shot)
+        this.spyGuesserId = null; // Which spy submitted the guess (useful in all-spies debug mode)
         this.spyOutcome = null; // spyTori final outcome summary
 
         this.phaseDurationMs = 0;
@@ -305,6 +309,18 @@ export class GameEngine {
         return true;
     }
 
+    setSpyViewMode(mode) {
+        if (this.phase !== 'waiting' || !SPY_VIEW_MODES.includes(mode)) {
+            return false;
+        }
+        if (this.spyViewMode === mode) {
+            return true;
+        }
+        this.spyViewMode = mode;
+        this._notify();
+        return true;
+    }
+
     setSpyAutoEliminate(enabled) {
         if (this.phase !== 'waiting') {
             return false;
@@ -337,6 +353,23 @@ export class GameEngine {
 
     toggleSpyMineReveal() {
         return this.setSpyMineReveal(!this.spyMineReveal);
+    }
+
+    setSpyAllSpies(enabled) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const next = Boolean(enabled);
+        if (this.spyAllSpies === next) {
+            return true;
+        }
+        this.spyAllSpies = next;
+        this._notify();
+        return true;
+    }
+
+    toggleSpyAllSpies() {
+        return this.setSpyAllSpies(!this.spyAllSpies);
     }
 
     setEmojiSpamEnabled(enabled) {
@@ -578,6 +611,9 @@ export class GameEngine {
                 if (this.spyFirstPlayerId === previousId) {
                     this.spyFirstPlayerId = playerId;
                 }
+                if (this.spyGuesserId === previousId) {
+                    this.spyGuesserId = playerId;
+                }
                 for (const p of this.players) {
                     if (p.currentRound?.spyVoteTargetId === previousId) {
                         p.currentRound.spyVoteTargetId = playerId;
@@ -727,6 +763,7 @@ export class GameEngine {
         this.lastRoundSummary = null;
         this.spyOutcome = null;
         this.spyGuessedListing = null;
+        this.spyGuesserId = null;
         this.spyCandidateListings = [];
         this.spyAutoElimOrder = [];
         this.spyAutoEliminatedIds = [];
@@ -774,6 +811,7 @@ export class GameEngine {
         this.spyAutoElimOrder = [];
         this.spyAutoEliminatedIds = [];
         this.spyGuessedListing = null;
+        this.spyGuesserId = null;
         this.spyOutcome = null;
         this.listings = [];
         this.players = this.players
@@ -885,11 +923,21 @@ export class GameEngine {
         return true;
     }
 
+    _isPlayerSpy(playerId) {
+        if (this.gameMode !== 'spy_tori' || !playerId) {
+            return false;
+        }
+        if (this.spyAllSpies) {
+            return this.players.some((p) => p.id === playerId);
+        }
+        return playerId === this.spyPlayerId;
+    }
+
     submitSpyGuess(playerId, listingId) {
         if (this.phase !== 'spy_play' || this.paused) {
             return false;
         }
-        if (!playerId || playerId !== this.spyPlayerId) {
+        if (!this._isPlayerSpy(playerId)) {
             return false;
         }
         const chosen = this.spyCandidateListings.find((item) => item.id === listingId);
@@ -897,6 +945,7 @@ export class GameEngine {
             return false;
         }
         this.spyGuessedListing = { ...chosen };
+        this.spyGuesserId = playerId;
         this.paused = false;
         this._finishSpyRound('spy_guess_attempt');
         return true;
@@ -1859,7 +1908,7 @@ export class GameEngine {
 
         const listing = this.getCurrentListing();
         const playerById = new Map(this.players.map((p) => [p.id, p]));
-        const spyObj = playerById.get(this.spyPlayerId) || null;
+        const spyObj = playerById.get(this.spyGuesserId || this.spyPlayerId) || null;
         const toBrief = (p) => (p ? { id: p.id, name: p.name, characterId: p.characterId } : null);
 
         // Determine which ballots to tally
@@ -1888,7 +1937,7 @@ export class GameEngine {
                 voterId: voter.id,
                 voterName: voter.name,
                 voterCharacterId: voter.characterId,
-                isSpyVoter: voter.id === this.spyPlayerId,
+                isSpyVoter: this._isPlayerSpy(voter.id),
                 targetId: target.id,
                 targetName: target.name,
                 targetCharacterId: target.characterId
@@ -1905,7 +1954,7 @@ export class GameEngine {
                 id: p.id,
                 name: p.name,
                 characterId: p.characterId,
-                isSpy: p.id === this.spyPlayerId,
+                isSpy: this._isPlayerSpy(p.id),
                 count: (votersByTargetId.get(p.id) || []).length,
                 voters: votersByTargetId.get(p.id) || []
             }))
@@ -1959,7 +2008,7 @@ export class GameEngine {
                         name: top.name,
                         characterId: top.characterId
                     };
-                    if (top.id === this.spyPlayerId) {
+                    if (this._isPlayerSpy(top.id)) {
                         winner = 'players';
                         reason = 'spy_caught';
                     }
@@ -1974,6 +2023,7 @@ export class GameEngine {
         this.spyOutcome = {
             winner,
             reason,
+            allSpies: Boolean(this.spyAllSpies),
             spyPlayer: toBrief(spyObj),
             votedOutPlayer,
             tiedPlayers,
@@ -1984,7 +2034,7 @@ export class GameEngine {
         };
 
         for (const player of this.players) {
-            const isSpy = player.id === this.spyPlayerId;
+            const isSpy = this._isPlayerSpy(player.id);
             const won = (winner === 'spy' && isSpy) || (winner === 'players' && !isSpy);
             player.lastRoundResult = {
                 gameMode: 'spy_tori',
@@ -2443,8 +2493,10 @@ export class GameEngine {
             phaseDurationsSec: { ...this.phaseDurationsSec },
             spyDurationMin: this.spyDurationMin,
             spyCandidateCount: this.spyCandidateCount,
+            spyViewMode: this.spyViewMode,
             spyAutoEliminate: this.spyAutoEliminate,
             spyMineReveal: this.spyMineReveal,
+            spyAllSpies: this.spyAllSpies,
             emojiSpamEnabled: this.emojiSpamEnabled,
             spyFirstPlayer,
             selectedCategories: [...this.selectedCategories],
@@ -2479,7 +2531,7 @@ export class GameEngine {
             : this.matchRounds;
         const isHostPlayer = Boolean(player && player.id === this.hostPlayerId);
         const isExactPart1 = player ? this.exactGuesserIds.has(player.id) : false;
-        const isSpy = Boolean(this.gameMode === 'spy_tori' && player && player.id === this.spyPlayerId);
+        const isSpy = this._isPlayerSpy(player?.id);
         let voteChoices = null;
         if (this.phase === 'vote' && player && !isExactPart1) {
             const votable = this.roundChoices.filter((c) => !c.authorIds.includes(player.id));
@@ -2553,8 +2605,10 @@ export class GameEngine {
             phaseDurationsSec: { ...this.phaseDurationsSec },
             spyDurationMin: this.spyDurationMin,
             spyCandidateCount: this.spyCandidateCount,
+            spyViewMode: this.spyViewMode,
             spyAutoEliminate: this.spyAutoEliminate,
             spyMineReveal: this.spyMineReveal,
+            spyAllSpies: this.spyAllSpies,
             emojiSpamEnabled: this.emojiSpamEnabled,
             spyFirstPlayer,
             selectedCategories: isHostPlayer ? [...this.selectedCategories] : null,
