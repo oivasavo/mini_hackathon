@@ -1,5 +1,5 @@
 import Peer from 'peerjs';
-import { GameEngine } from '../game/GameEngine';
+import { EMOJI_SPAM_POOL, GameEngine } from '../game/GameEngine';
 
 const PEER_PREFIX = 'toripeli-v1-room-';
 const LOCAL_CHANNEL_NAME = 'toripeli-local-rooms-v1';
@@ -84,7 +84,8 @@ export class RoomManager
         this.listeners = {
             state: new Set(),
             roomClosed: new Set(),
-            notice: new Set()
+            notice: new Set(),
+            emojiRain: new Set()
         };
 
         this._boundUnload = () => this.leaveRoom(true);
@@ -290,6 +291,20 @@ export class RoomManager
                 return this.engine.setPhaseDuration(payload.phaseKey, payload.seconds);
             case 'setSpyDurationMin':
                 return this.engine.setSpyDurationMin(payload.minutes);
+            case 'setSpyCandidateCount':
+                return this.engine.setSpyCandidateCount(payload.count);
+            case 'setSpyAutoEliminate':
+                return this.engine.setSpyAutoEliminate(payload.enabled);
+            case 'toggleSpyAutoEliminate':
+                return this.engine.toggleSpyAutoEliminate();
+            case 'setSpyMineReveal':
+                return this.engine.setSpyMineReveal(payload.enabled);
+            case 'toggleSpyMineReveal':
+                return this.engine.toggleSpyMineReveal();
+            case 'setEmojiSpamEnabled':
+                return this.engine.setEmojiSpamEnabled(payload.enabled);
+            case 'toggleEmojiSpam':
+                return this.engine.toggleEmojiSpam();
             case 'resetPhaseDurations':
                 return this.engine.resetPhaseDurations(payload.mode);
             case 'setTotalRounds':
@@ -366,6 +381,69 @@ export class RoomManager
             return this.engine.setSpyDurationMin(minutes);
         }
         return this._sendPlayerHostControl('setSpyDurationMin', { minutes });
+    }
+
+    setSpyCandidateCount (count)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyCandidateCount(count);
+        }
+        return this._sendPlayerHostControl('setSpyCandidateCount', { count });
+    }
+
+    setSpyAutoEliminate (enabled)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyAutoEliminate(enabled);
+        }
+        return this._sendPlayerHostControl('setSpyAutoEliminate', { enabled });
+    }
+
+    toggleSpyAutoEliminate ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.toggleSpyAutoEliminate();
+        }
+        return this._sendPlayerHostControl('toggleSpyAutoEliminate');
+    }
+
+    setSpyMineReveal (enabled)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyMineReveal(enabled);
+        }
+        return this._sendPlayerHostControl('setSpyMineReveal', { enabled });
+    }
+
+    toggleSpyMineReveal ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.toggleSpyMineReveal();
+        }
+        return this._sendPlayerHostControl('toggleSpyMineReveal');
+    }
+
+    setEmojiSpamEnabled (enabled)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setEmojiSpamEnabled(enabled);
+        }
+        return this._sendPlayerHostControl('setEmojiSpamEnabled', { enabled });
+    }
+
+    toggleEmojiSpam ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.toggleEmojiSpam();
+        }
+        return this._sendPlayerHostControl('toggleEmojiSpam');
     }
 
     resetPhaseDurations (mode)
@@ -723,6 +801,39 @@ export class RoomManager
             code: this.code,
             playerId: this.localPlayerId,
             listingId
+        });
+    }
+
+    sendEmojiSpam (emoji)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId || !emoji)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'EMOJI_SPAM',
+            code: this.code,
+            playerId: this.localPlayerId,
+            emoji: String(emoji).slice(0, 8)
+        });
+    }
+
+    _handleHostEmojiSpam (playerId, rawEmoji)
+    {
+        if (this.role !== 'host' || !this.engine || !this.engine.emojiSpamEnabled)
+        {
+            return;
+        }
+        const emoji = String(rawEmoji ?? '').trim();
+        if (!emoji || !EMOJI_SPAM_POOL.includes(emoji))
+        {
+            return;
+        }
+        const player = this.engine.players.find((p) => p.id === playerId) || null;
+        this._emit('emojiRain', {
+            emoji,
+            playerId: player ? player.id : playerId,
+            playerName: player ? player.name : ''
         });
     }
 
@@ -1220,6 +1331,10 @@ export class RoomManager
                 {
                     this.engine.submitSpyGuess(msg.playerId || boundPlayerId, msg.listingId);
                 }
+                else if (msg.type === 'EMOJI_SPAM')
+                {
+                    this._handleHostEmojiSpam(msg.playerId || boundPlayerId, msg.emoji);
+                }
                 else if (msg.type === 'HOST_CONTROL')
                 {
                     this._executeHostControl(msg.playerId || boundPlayerId, msg.action, msg.payload || {});
@@ -1381,6 +1496,10 @@ export class RoomManager
             else if (msg.type === 'SPY_GUESS_LISTING')
             {
                 this.engine.submitSpyGuess(msg.playerId, msg.listingId);
+            }
+            else if (msg.type === 'EMOJI_SPAM')
+            {
+                this._handleHostEmojiSpam(msg.playerId, msg.emoji);
             }
             else if (msg.type === 'HOST_CONTROL')
             {

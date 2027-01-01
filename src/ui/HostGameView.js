@@ -88,6 +88,7 @@ export class HostGameView
         this._lastSummaryRound = null;
         this._lastProgressKey = null;
         this._lastSpyOutcomeKey = null;
+        this._lastSpyFirstKey = null;
         this._gameOverTab = 'standings'; // 'standings' | 'progress'
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
@@ -120,6 +121,7 @@ export class HostGameView
         this._lastSummaryRound = null;
         this._lastProgressKey = null;
         this._lastSpyOutcomeKey = null;
+        this._lastSpyFirstKey = null;
         this._setGameOverTab('standings');
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
@@ -128,8 +130,55 @@ export class HostGameView
         this._prevGuessedPlayerIds.clear();
         this._lastGuessedCount = 0;
         this._lastTickSec = null;
+        if (this.els.emojiRainLayer)
+        {
+            this.els.emojiRainLayer.innerHTML = '';
+        }
         soundFX.stopVictoryMusic();
         this._stopSmoothTimer();
+    }
+
+    spawnFallingEmoji (emoji)
+    {
+        if (!emoji || !this.els?.emojiRainLayer || this.root.classList.contains('is-hidden'))
+        {
+            return;
+        }
+
+        const layer = this.els.emojiRainLayer;
+        // Cap simultaneous falling emojis so intense spamming stays 60fps
+        while (layer.childElementCount >= 80 && layer.firstElementChild)
+        {
+            layer.firstElementChild.remove();
+        }
+
+        const drop = document.createElement('span');
+        drop.className = 'tori-emoji-drop';
+        drop.textContent = emoji;
+
+        const leftPct = 4 + Math.random() * 90;
+        const sizePx = Math.round(38 + Math.random() * 26);
+        const durationMs = Math.round(2200 + Math.random() * 1600);
+        const driftPx = Math.round((Math.random() - 0.5) * 90);
+        const spinDeg = Math.round((Math.random() - 0.5) * 520);
+
+        drop.style.left = `${leftPct.toFixed(1)}%`;
+        drop.style.fontSize = `${sizePx}px`;
+        drop.style.setProperty('--emoji-dur', `${durationMs}ms`);
+        drop.style.setProperty('--emoji-drift', `${driftPx}px`);
+        drop.style.setProperty('--emoji-spin', `${spinDeg}deg`);
+
+        const cleanup = () =>
+        {
+            if (drop.parentNode)
+            {
+                drop.remove();
+            }
+        };
+        drop.addEventListener('animationend', cleanup, { once: true });
+        setTimeout(cleanup, durationMs + 400);
+
+        layer.appendChild(drop);
     }
 
     render (state)
@@ -305,11 +354,12 @@ export class HostGameView
                                     <div class="tori-host-choices-grid" data-el="hostVoteChoicesGrid"></div>
                                 </div>
 
-                                <!-- spyTori Host TV Board (only shows Category + Big Timer + Spy Guessed button) -->
+                                <!-- spyTori Host TV Board (only shows Category + Big Timer + First Guesser + Spy Guessed button) -->
                                 <div class="tori-spy-host-board is-hidden" data-el="hostSpyBoard">
                                     <span class="tori-spy-host-kicker">Item Category</span>
                                     <div class="tori-spy-host-category" data-el="hostSpyCategory">Category</div>
                                     <div class="tori-spy-host-clock" data-el="hostSpyClock">5:00</div>
+                                    <div class="tori-spy-first-pill is-hidden" data-el="hostSpyFirstPill"></div>
                                     <p class="tori-spy-host-hint">
                                         Everyone except the Spy sees the listing on their phone. Ask questions, spot the Spy, and lock in your votes!
                                     </p>
@@ -437,6 +487,9 @@ export class HostGameView
                     </div>
                 </div>
             </div>
+
+            <!-- Falling Emoji Spam Overlay (all gamemodes) -->
+            <div class="tori-emoji-rain-layer" aria-hidden="true" data-el="emojiRainLayer"></div>
         `;
 
         this.mountTarget.appendChild(root);
@@ -487,7 +540,9 @@ export class HostGameView
             hostSpyBoard: q('[data-el="hostSpyBoard"]'),
             hostSpyCategory: q('[data-el="hostSpyCategory"]'),
             hostSpyClock: q('[data-el="hostSpyClock"]'),
+            hostSpyFirstPill: q('[data-el="hostSpyFirstPill"]'),
             hostSpyGuessedBtn: q('[data-el="hostSpyGuessedBtn"]'),
+            emojiRainLayer: q('[data-el="emojiRainLayer"]'),
 
             sidebarTitle: q('[data-el="sidebarTitle"]'),
             guessedProgress: q('[data-el="guessedProgress"]'),
@@ -952,6 +1007,27 @@ export class HostGameView
                 this.els.hostSpyCategory.textContent = listing.category || 'Unknown Category';
                 this.els.hostSpyClock.textContent = clockStr;
                 this.els.hostSpyClock.classList.toggle('is-urgent', sec <= 15 && !state.paused);
+
+                const firstPlayer = state.spyFirstPlayer;
+                if (firstPlayer)
+                {
+                    this.els.hostSpyFirstPill.classList.remove('is-hidden');
+                    const firstKey = `${firstPlayer.id}|${firstPlayer.name}|${firstPlayer.characterId}`;
+                    if (this._lastSpyFirstKey !== firstKey)
+                    {
+                        this._lastSpyFirstKey = firstKey;
+                        this.els.hostSpyFirstPill.innerHTML = `
+                            <span class="tori-spy-first-label">🎤 First guesser:</span>
+                            ${renderQuiplashAvatarHtml(firstPlayer.characterId, { mood: 'happy', size: 'xs' })}
+                            <strong>${escapeHtml(firstPlayer.name)}</strong>
+                        `;
+                    }
+                }
+                else
+                {
+                    this.els.hostSpyFirstPill.classList.add('is-hidden');
+                    this._lastSpyFirstKey = null;
+                }
             }
             else
             {
