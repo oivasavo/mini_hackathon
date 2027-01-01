@@ -35,6 +35,11 @@ export const PHASE_DURATIONS_SEC = {
 export const MIN_PHASE_DURATION_SEC = 5;
 export const MAX_PHASE_DURATION_SEC = 120;
 
+export const DEFAULT_SPY_DURATION_MIN = 5;
+export const MIN_SPY_DURATION_MIN = 1;
+export const MAX_SPY_DURATION_MIN = 15;
+export const SPY_CANDIDATE_COUNT = 30;
+
 export const EDITABLE_PHASE_KEYS = Object.freeze([
     'part1',
     'part2',
@@ -66,7 +71,10 @@ function createEmptyRoundGuesses() {
         voteOrder: null,
         voteLocked: false,
         draftVoteChoiceId: null,
-        draftVoteOrder: null
+        draftVoteOrder: null,
+        // spyTori fields
+        spyVoteTargetId: null,
+        spyVoteLocked: false
     };
 }
 
@@ -117,10 +125,10 @@ export class GameEngine {
         this.totalRounds = 5;
         this.matchRounds = 5;
         this.currentRound = 0; // 1-based during gameplay
-        this.gameMode = DEFAULT_GAME_MODE; // 'price' | 'scammers_titles'
+        this.gameMode = DEFAULT_GAME_MODE; // 'price' | 'scammers_titles' | 'spy_tori'
         this.scammersTask = DEFAULT_SCAMMERS_TASK; // 'real_title' | 'funniest'
-        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'write' | 'vote' | 'countdown' | 'round_results' | 'game_over'
-        this.nextPhase = null;  // 'part1' | 'part2' | 'part3' | 'write' | 'vote' during 'countdown'
+        this.phase = 'waiting'; // 'waiting' | 'part1' | 'part2' | 'part3' | 'write' | 'vote' | 'spy_play' | 'countdown' | 'round_results' | 'game_over'
+        this.nextPhase = null;  // 'part1' | 'part2' | 'part3' | 'write' | 'vote' | 'spy_play' during 'countdown'
         this.paused = false;
 
         this.selectedCategories = [...ALL_CATEGORIES];
@@ -135,6 +143,7 @@ export class GameEngine {
             write: PHASE_DURATIONS_SEC.write,
             vote: PHASE_DURATIONS_SEC.vote
         };
+        this.spyDurationMin = DEFAULT_SPY_DURATION_MIN;
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
@@ -145,6 +154,10 @@ export class GameEngine {
         this.exactGuesserIds = new Set(); // Scammers' Titles Part 1 exact guessers
         this.safetyQuipCount = 0; // Per-round SafetyQuip sequence counter
         this.lastRoundSummary = null;
+        this.spyPlayerId = null; // spyTori chosen spy player ID
+        this.spyCandidateListings = []; // 30 shuffled listings shown to the spy (1 real + 29 decoys)
+        this.spyGuessedListing = null; // Listing the spy guessed (if they took a shot)
+        this.spyOutcome = null; // spyTori final outcome summary
 
         this.phaseDurationMs = 0;
         this.timeRemainingMs = 0;
@@ -233,9 +246,34 @@ export class GameEngine {
         return true;
     }
 
+    setSpyDurationMin(rawMinutes) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const parsed = Number(rawMinutes);
+        if (!Number.isFinite(parsed)) {
+            return false;
+        }
+        const clamped = Math.max(
+            MIN_SPY_DURATION_MIN,
+            Math.min(MAX_SPY_DURATION_MIN, Math.round(parsed))
+        );
+        if (this.spyDurationMin === clamped) {
+            return true;
+        }
+        this.spyDurationMin = clamped;
+        this._notify();
+        return true;
+    }
+
     resetPhaseDurations(mode = this.gameMode) {
         if (this.phase !== 'waiting') {
             return false;
+        }
+        if (mode === 'spy_tori') {
+            this.spyDurationMin = DEFAULT_SPY_DURATION_MIN;
+            this._notify();
+            return true;
         }
         const keys = mode === 'scammers_titles'
             ? ['write', 'vote']
@@ -406,7 +444,7 @@ export class GameEngine {
 
     getAvailableListingCount() {
         const allowed = new Set(this.selectedCategories);
-        if (this.gameMode === 'scammers_titles') {
+        if (this.gameMode === 'scammers_titles' || this.gameMode === 'spy_tori') {
             return LISTING_TEMPLATES.filter(
                 (item) => allowed.has(item.category)
                     && !this.usedListingIds.has(item.id)
@@ -443,6 +481,14 @@ export class GameEngine {
             if (previousId !== playerId) {
                 if (this.hostPlayerId === previousId) {
                     this.hostPlayerId = playerId;
+                }
+                if (this.spyPlayerId === previousId) {
+                    this.spyPlayerId = playerId;
+                }
+                for (const p of this.players) {
+                    if (p.currentRound?.spyVoteTargetId === previousId) {
+                        p.currentRound.spyVoteTargetId = playerId;
+                    }
                 }
                 if (this.exactGuesserIds.has(previousId)) {
                     this.exactGuesserIds.delete(previousId);
@@ -516,8 +562,29 @@ export class GameEngine {
         }
 
         const isScammers = this.gameMode === 'scammers_titles';
+        const isSpyTori = this.gameMode === 'spy_tori';
         let picked;
-        if (isScammers) {
+        if (isSpyTori) {
+            const allowed = new Set(this.selectedCategories);
+            const withDesc = LISTING_TEMPLATES
+                .filter((item) => allowed.has(item.category)
+                    && !this.usedListingIds.has(item.id)
+                    && Boolean(item.image && item.headline && item.description))
+                .map((item) => ({ ...item }));
+            const pool = withDesc.length > 0
+                ? withDesc
+                : LISTING_TEMPLATES
+                    .filter((item) => allowed.has(item.category)
+                        && !this.usedListingIds.has(item.id)
+                        && Boolean(item.image && item.headline))
+                    .map((item) => ({ ...item }));
+            for (let i = pool.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+            picked = pool.slice(0, Math.min(1, pool.length));
+        }
+        else if (isScammers) {
             const allowed = new Set(this.selectedCategories);
             const pool = LISTING_TEMPLATES
                 .filter((item) => allowed.has(item.category)
@@ -557,16 +624,31 @@ export class GameEngine {
         this.qrModalOpen = false;
 
         this.listings = picked;
-        this.matchRounds = picked.length;
+        this.matchRounds = isSpyTori ? 1 : picked.length;
         this.currentRound = 1;
         this.roundChoices = [];
         this.exactGuesserIds = new Set();
         this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
+        this.spyOutcome = null;
+        this.spyGuessedListing = null;
+        this.spyCandidateListings = [];
+        if (isSpyTori && this.players.length > 0) {
+            const spyIdx = Math.floor(Math.random() * this.players.length);
+            this.spyPlayerId = this.players[spyIdx].id;
+        }
+        else {
+            this.spyPlayerId = null;
+        }
+        if (isSpyTori && picked[0]) {
+            this.spyCandidateListings = this._buildSpyCandidateListings(picked[0]);
+        }
         this.paused = false;
 
-        // 2, 1 second countdown when launching a new round
-        const firstPhase = isScammers ? 'write' : 'part1';
+        // 1 second countdown when launching a new round
+        const firstPhase = isSpyTori
+            ? 'spy_play'
+            : (isScammers ? 'write' : 'part1');
         this._enterPhase('countdown', firstPhase, PHASE_DURATIONS_SEC.roundStartCountdown);
         return true;
     }
@@ -581,6 +663,10 @@ export class GameEngine {
         this.exactGuesserIds = new Set();
         this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
+        this.spyPlayerId = null;
+        this.spyCandidateListings = [];
+        this.spyGuessedListing = null;
+        this.spyOutcome = null;
         this.listings = [];
         this.players = this.players
             .filter((p) => p.connected)
@@ -613,8 +699,132 @@ export class GameEngine {
             return false;
         }
         this.paused = false;
+        if (this.phase === 'spy_play') {
+            this._finishSpyRound('host_end');
+            return true;
+        }
         this._advanceFromTimedPhase();
         return true;
+    }
+
+    // ---- spyTori actions ----
+
+    setSpySuspect(playerId, targetPlayerId) {
+        if (this.phase !== 'spy_play' || this.paused) {
+            return false;
+        }
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player || player.currentRound.spyVoteLocked) {
+            return false;
+        }
+        if (!targetPlayerId || targetPlayerId === player.id) {
+            return false;
+        }
+        const target = this.players.find((p) => p.id === targetPlayerId);
+        if (!target) {
+            return false;
+        }
+        player.currentRound.spyVoteTargetId = target.id;
+        this._notify();
+        return true;
+    }
+
+    lockSpyVote(playerId, targetPlayerId) {
+        if (this.phase !== 'spy_play' || this.paused) {
+            return false;
+        }
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player) {
+            return false;
+        }
+        const resolvedTargetId = targetPlayerId || player.currentRound.spyVoteTargetId;
+        if (!resolvedTargetId || resolvedTargetId === player.id) {
+            return false;
+        }
+        const target = this.players.find((p) => p.id === resolvedTargetId);
+        if (!target) {
+            return false;
+        }
+
+        player.currentRound.spyVoteTargetId = target.id;
+        player.currentRound.spyVoteLocked = true;
+
+        if (!this._checkAllGuessedEndPart()) {
+            this._notify();
+        }
+        return true;
+    }
+
+    unlockSpyVote(playerId) {
+        if (this.phase !== 'spy_play' || this.paused) {
+            return false;
+        }
+        const player = this.players.find((p) => p.id === playerId);
+        if (!player || !player.currentRound.spyVoteLocked) {
+            return false;
+        }
+        player.currentRound.spyVoteLocked = false;
+        this._notify();
+        return true;
+    }
+
+    declareSpyGuessed() {
+        if (this.phase !== 'spy_play') {
+            return false;
+        }
+        this.paused = false;
+        this._finishSpyRound('spy_guessed');
+        return true;
+    }
+
+    submitSpyGuess(playerId, listingId) {
+        if (this.phase !== 'spy_play' || this.paused) {
+            return false;
+        }
+        if (!playerId || playerId !== this.spyPlayerId) {
+            return false;
+        }
+        const chosen = this.spyCandidateListings.find((item) => item.id === listingId);
+        if (!chosen) {
+            return false;
+        }
+        this.spyGuessedListing = { ...chosen };
+        this.paused = false;
+        this._finishSpyRound('spy_guess_attempt');
+        return true;
+    }
+
+    _buildSpyCandidateListings(secretListing) {
+        const toCandidate = (item) => ({
+            id: item.id,
+            category: item.category,
+            headline: item.headline,
+            image: item.image,
+            description: item.description || ''
+        });
+
+        const sameCategory = shuffleArray(
+            LISTING_TEMPLATES.filter(
+                (item) => item.id !== secretListing.id
+                    && item.category === secretListing.category
+                    && Boolean(item.image && item.headline)
+            )
+        );
+
+        const neededDecoys = SPY_CANDIDATE_COUNT - 1;
+        const decoys = sameCategory.slice(0, neededDecoys);
+
+        if (decoys.length < neededDecoys) {
+            const usedIds = new Set([secretListing.id, ...decoys.map((d) => d.id)]);
+            const extras = shuffleArray(
+                LISTING_TEMPLATES.filter(
+                    (item) => !usedIds.has(item.id) && Boolean(item.image && item.headline)
+                )
+            );
+            decoys.push(...extras.slice(0, neededDecoys - decoys.length));
+        }
+
+        return shuffleArray([secretListing, ...decoys]).map(toCandidate);
     }
 
     nextRound() {
@@ -984,6 +1194,7 @@ export class GameEngine {
             || this.phase === 'part3'
             || this.phase === 'write'
             || this.phase === 'vote'
+            || this.phase === 'spy_play'
         );
     }
 
@@ -998,6 +1209,9 @@ export class GameEngine {
             }
             return this.roundChoices.some((c) => !c.authorIds.includes(player.id));
         }
+        if (this.phase === 'spy_play') {
+            return this.players.some((p) => p.id !== player.id);
+        }
         return true;
     }
 
@@ -1011,7 +1225,7 @@ export class GameEngine {
             return false;
         }
 
-        const eligible = this.phase === 'vote'
+        const eligible = (this.phase === 'vote' || this.phase === 'spy_play')
             ? connected.filter((p) => this._isPlayerEligibleForCurrentPhase(p))
             : connected;
 
@@ -1021,6 +1235,10 @@ export class GameEngine {
 
         const allGuessed = eligible.every((p) => this._hasGuessedCurrentPart(p));
         if (allGuessed) {
+            if (this.phase === 'spy_play') {
+                this._finishSpyRound('vote');
+                return true;
+            }
             this._advanceFromTimedPhase();
             return true;
         }
@@ -1062,7 +1280,9 @@ export class GameEngine {
 
         const durationSec = customDurationSec !== null
             ? customDurationSec
-            : (this.phaseDurationsSec[phaseName] ?? PHASE_DURATIONS_SEC[phaseName] ?? 0);
+            : (phaseName === 'spy_play'
+                ? this.spyDurationMin * 60
+                : (this.phaseDurationsSec[phaseName] ?? PHASE_DURATIONS_SEC[phaseName] ?? 0));
         this.phaseDurationMs = durationSec * 1000;
         this.timeRemainingMs = this.phaseDurationMs;
         this._lastTickAt = Date.now();
@@ -1135,8 +1355,17 @@ export class GameEngine {
         }
 
         if (this.phase === 'countdown') {
-            const target = this.nextPhase || (this.gameMode === 'scammers_titles' ? 'write' : 'part1');
+            const target = this.nextPhase || (
+                this.gameMode === 'spy_tori'
+                    ? 'spy_play'
+                    : (this.gameMode === 'scammers_titles' ? 'write' : 'part1')
+            );
             this._enterPhase(target, null);
+            return;
+        }
+
+        if (this.phase === 'spy_play') {
+            this._finishSpyRound('timeout');
             return;
         }
 
@@ -1497,6 +1726,158 @@ export class GameEngine {
         this._notify();
     }
 
+    _finishSpyRound(trigger = 'vote') {
+        this._stopTimer();
+        this.phase = 'game_over';
+        this.nextPhase = null;
+        this.paused = false;
+
+        const listing = this.getCurrentListing();
+        const playerById = new Map(this.players.map((p) => [p.id, p]));
+        const spyObj = playerById.get(this.spyPlayerId) || null;
+        const toBrief = (p) => (p ? { id: p.id, name: p.name, characterId: p.characterId } : null);
+
+        // Determine which ballots to tally
+        const lockedBallots = this.players.filter(
+            (p) => p.currentRound?.spyVoteLocked && p.currentRound?.spyVoteTargetId && playerById.has(p.currentRound.spyVoteTargetId)
+        );
+        const draftBallots = this.players.filter(
+            (p) => p.currentRound?.spyVoteTargetId && playerById.has(p.currentRound.spyVoteTargetId)
+        );
+        const activeBallots = trigger === 'host_end'
+            ? (lockedBallots.length > 0 ? lockedBallots : draftBallots)
+            : lockedBallots;
+
+        const votes = [];
+        const votersByTargetId = new Map();
+        for (const p of this.players) {
+            votersByTargetId.set(p.id, []);
+        }
+
+        for (const voter of activeBallots) {
+            const target = playerById.get(voter.currentRound.spyVoteTargetId);
+            if (!target || target.id === voter.id) {
+                continue;
+            }
+            votes.push({
+                voterId: voter.id,
+                voterName: voter.name,
+                voterCharacterId: voter.characterId,
+                isSpyVoter: voter.id === this.spyPlayerId,
+                targetId: target.id,
+                targetName: target.name,
+                targetCharacterId: target.characterId
+            });
+            votersByTargetId.get(target.id).push({
+                id: voter.id,
+                name: voter.name,
+                characterId: voter.characterId
+            });
+        }
+
+        const voteCounts = this.players
+            .map((p) => ({
+                id: p.id,
+                name: p.name,
+                characterId: p.characterId,
+                isSpy: p.id === this.spyPlayerId,
+                count: (votersByTargetId.get(p.id) || []).length,
+                voters: votersByTargetId.get(p.id) || []
+            }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+        let winner = 'spy';
+        let reason = 'timeout';
+        let votedOutPlayer = null;
+        let tiedPlayers = [];
+
+        if (trigger === 'spy_guess_attempt' && this.spyGuessedListing) {
+            const isCorrect = Boolean(listing && this.spyGuessedListing.id === listing.id);
+            if (isCorrect) {
+                winner = 'spy';
+                reason = 'spy_guessed';
+            }
+            else {
+                winner = 'players';
+                reason = 'spy_wrong_guess';
+            }
+        }
+        else if (trigger === 'spy_guessed') {
+            winner = 'spy';
+            reason = 'spy_guessed';
+        }
+        else if (trigger === 'timeout') {
+            winner = 'spy';
+            reason = 'timeout';
+        }
+        else {
+            const maxVotes = voteCounts.length > 0 ? voteCounts[0].count : 0;
+            if (maxVotes === 0) {
+                winner = 'spy';
+                reason = 'no_votes';
+            }
+            else {
+                const topTargets = voteCounts.filter((entry) => entry.count === maxVotes);
+                if (topTargets.length > 1) {
+                    winner = 'spy';
+                    reason = 'tie';
+                    tiedPlayers = topTargets.map((entry) => ({
+                        id: entry.id,
+                        name: entry.name,
+                        characterId: entry.characterId
+                    }));
+                }
+                else {
+                    const top = topTargets[0];
+                    votedOutPlayer = {
+                        id: top.id,
+                        name: top.name,
+                        characterId: top.characterId
+                    };
+                    if (top.id === this.spyPlayerId) {
+                        winner = 'players';
+                        reason = 'spy_caught';
+                    }
+                    else {
+                        winner = 'spy';
+                        reason = 'wrong_vote';
+                    }
+                }
+            }
+        }
+
+        this.spyOutcome = {
+            winner,
+            reason,
+            spyPlayer: toBrief(spyObj),
+            votedOutPlayer,
+            tiedPlayers,
+            spyGuessedListing: this.spyGuessedListing ? { ...this.spyGuessedListing } : null,
+            listing: listing ? { ...listing } : null,
+            votes,
+            voteCounts
+        };
+
+        for (const player of this.players) {
+            const isSpy = player.id === this.spyPlayerId;
+            const won = (winner === 'spy' && isSpy) || (winner === 'players' && !isSpy);
+            player.lastRoundResult = {
+                gameMode: 'spy_tori',
+                roundNumber: 1,
+                isSpy,
+                won,
+                winner,
+                reason,
+                spyName: spyObj ? spyObj.name : null,
+                votedOutName: votedOutPlayer ? votedOutPlayer.name : null,
+                pointsEarned: 0,
+                totalPointsAfter: 0
+            };
+        }
+
+        this._notify();
+    }
+
     _computeGameHighlights() {
         if (this.gameMode === 'scammers_titles') {
             return this._computeScammersHighlights();
@@ -1753,10 +2134,52 @@ export class GameEngine {
         return this.listings[this.currentRound - 1];
     }
 
-    _getVisibleListing() {
+    _getVisibleListing({ forHost = false, isSpy = false } = {}) {
         const listing = this.getCurrentListing();
         if (!listing) {
             return null;
+        }
+
+        if (this.gameMode === 'spy_tori') {
+            if (this.phase === 'countdown' && this.nextPhase === 'spy_play') {
+                return null;
+            }
+
+            if (this.phase === 'game_over') {
+                return {
+                    id: listing.id,
+                    category: listing.category,
+                    location: listing.location,
+                    headline: listing.headline,
+                    image: listing.image,
+                    description: listing.description,
+                    price: listing.price
+                };
+            }
+
+            // Host TV and Spy NEVER see the title, picture, or bio during play — only the category!
+            if (forHost || isSpy) {
+                return {
+                    id: listing.id,
+                    category: listing.category,
+                    location: null,
+                    headline: null,
+                    image: null,
+                    description: null,
+                    price: null
+                };
+            }
+
+            // Non-spy players see the title, picture, bio, and category
+            return {
+                id: listing.id,
+                category: listing.category,
+                location: listing.location,
+                headline: listing.headline,
+                image: listing.image,
+                description: listing.description,
+                price: null
+            };
         }
 
         if (this.gameMode === 'scammers_titles') {
@@ -1834,6 +2257,9 @@ export class GameEngine {
         if (this.phase === 'vote') {
             return Boolean(player.currentRound.voteLocked);
         }
+        if (this.phase === 'spy_play') {
+            return Boolean(player.currentRound.spyVoteLocked);
+        }
         return false;
     }
 
@@ -1859,11 +2285,13 @@ export class GameEngine {
     getHostView(meta = {}) {
         const rankedPlayers = this._getRankedPlayers();
         const connectedPlayers = rankedPlayers.filter((p) => p.connected);
-        const eligiblePlayers = this.phase === 'vote'
+        const eligiblePlayers = (this.phase === 'vote' || this.phase === 'spy_play')
             ? connectedPlayers.filter((p) => p.isEligible)
             : connectedPlayers;
         const guessedCount = eligiblePlayers.filter((p) => p.hasGuessed).length;
-        const effectiveTotal = this.phase === 'waiting' ? this.totalRounds : this.matchRounds;
+        const effectiveTotal = this.phase === 'waiting'
+            ? (this.gameMode === 'spy_tori' ? 1 : this.totalRounds)
+            : this.matchRounds;
 
         return {
             role: 'host',
@@ -1881,6 +2309,7 @@ export class GameEngine {
             scoringMode: this.scoringMode,
             closestBonus: this.closestBonus,
             phaseDurationsSec: { ...this.phaseDurationsSec },
+            spyDurationMin: this.spyDurationMin,
             selectedCategories: [...this.selectedCategories],
             priceRange: this.getEffectivePriceRange(),
             availableListingCount: this.getAvailableListingCount(),
@@ -1889,7 +2318,7 @@ export class GameEngine {
             phaseDurationMs: this.phaseDurationMs,
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
-            listing: this._getVisibleListing(),
+            listing: this._getVisibleListing({ forHost: true }),
             voteChoices: this.phase === 'vote'
                 ? this.roundChoices.map((c) => ({ id: c.id, text: c.text }))
                 : null,
@@ -1899,17 +2328,21 @@ export class GameEngine {
             eligibleCount: eligiblePlayers.length,
             guessedCount,
             roundSummary: this.phase === 'round_results' ? this.lastRoundSummary : null,
-            highlights: this.phase === 'game_over' ? this._computeGameHighlights() : null,
-            pointProgress: this.phase === 'game_over' ? this._computePointProgress() : null
+            spyOutcome: (this.gameMode === 'spy_tori' && this.phase === 'game_over') ? this.spyOutcome : null,
+            highlights: (this.phase === 'game_over' && this.gameMode !== 'spy_tori') ? this._computeGameHighlights() : null,
+            pointProgress: (this.phase === 'game_over' && this.gameMode !== 'spy_tori') ? this._computePointProgress() : null
         };
     }
 
     getPlayerView(playerId, meta = {}) {
         const player = this.players.find((p) => p.id === playerId) || null;
         const isWaiting = this.phase === 'waiting';
-        const effectiveTotal = isWaiting ? this.totalRounds : this.matchRounds;
+        const effectiveTotal = isWaiting
+            ? (this.gameMode === 'spy_tori' ? 1 : this.totalRounds)
+            : this.matchRounds;
         const isHostPlayer = Boolean(player && player.id === this.hostPlayerId);
         const isExactPart1 = player ? this.exactGuesserIds.has(player.id) : false;
+        const isSpy = Boolean(this.gameMode === 'spy_tori' && player && player.id === this.spyPlayerId);
         let voteChoices = null;
         if (this.phase === 'vote' && player && !isExactPart1) {
             const votable = this.roundChoices.filter((c) => !c.authorIds.includes(player.id));
@@ -1933,6 +2366,25 @@ export class GameEngine {
             }
         }
 
+        const spyVoteTargets = (this.phase === 'spy_play' && player)
+            ? this.players
+                .filter((p) => p.id !== player.id)
+                .map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    characterId: p.characterId,
+                    connected: p.connected
+                }))
+            : null;
+
+        const connectedCount = this.players.filter((p) => p.connected).length;
+        const spyLockedCount = this.phase === 'spy_play'
+            ? this.players.filter((p) => p.connected && this._isPlayerEligibleForCurrentPhase(p) && p.currentRound.spyVoteLocked).length
+            : null;
+        const spyEligibleCount = this.phase === 'spy_play'
+            ? this.players.filter((p) => p.connected && this._isPlayerEligibleForCurrentPhase(p)).length
+            : null;
+
         const hostTargets = isHostPlayer
             ? this.players
                 .filter((p) => p.connected && p.id !== player.id)
@@ -1955,6 +2407,7 @@ export class GameEngine {
             scoringMode: this.scoringMode,
             closestBonus: this.closestBonus,
             phaseDurationsSec: { ...this.phaseDurationsSec },
+            spyDurationMin: this.spyDurationMin,
             selectedCategories: isHostPlayer ? [...this.selectedCategories] : null,
             priceRange: isHostPlayer ? this.getEffectivePriceRange() : null,
             availableListingCount: isHostPlayer ? this.getAvailableListingCount() : null,
@@ -1964,8 +2417,15 @@ export class GameEngine {
             phaseDurationMs: this.phaseDurationMs,
             timeRemainingSec: Math.ceil(this.timeRemainingMs / 1000),
             phaseDurationSec: Math.round(this.phaseDurationMs / 1000),
-            listing: this._getVisibleListing(),
+            listing: this._getVisibleListing({ forHost: false, isSpy }),
             voteChoices,
+            spyVoteTargets,
+            spyCandidateListings: (this.phase === 'spy_play' && isSpy)
+                ? this.spyCandidateListings.map((item) => ({ ...item }))
+                : null,
+            spyLockedCount,
+            spyEligibleCount,
+            spyOutcome: (this.gameMode === 'spy_tori' && this.phase === 'game_over') ? this.spyOutcome : null,
             lobbyPlayers: isWaiting
                 ? this.players.map((p) => ({
                     id: p.id,
@@ -1974,7 +2434,7 @@ export class GameEngine {
                     isHostPlayer: p.id === this.hostPlayerId
                 }))
                 : null,
-            playerCount: isWaiting ? this.players.length : null,
+            playerCount: isWaiting ? this.players.length : connectedCount,
             me: player
                 ? {
                     id: player.id,
@@ -1985,6 +2445,7 @@ export class GameEngine {
                     hasGuessed: this._hasGuessedCurrentPart(player),
                     isHostPlayer,
                     isExactPart1,
+                    isSpy,
                     lastRoundResult: player.lastRoundResult ? { ...player.lastRoundResult } : null,
                     history: player.history.map((h) => ({ ...h }))
                 }

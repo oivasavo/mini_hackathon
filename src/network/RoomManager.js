@@ -288,6 +288,8 @@ export class RoomManager
                 return this.engine.setScammersTask(payload.task);
             case 'setPhaseDuration':
                 return this.engine.setPhaseDuration(payload.phaseKey, payload.seconds);
+            case 'setSpyDurationMin':
+                return this.engine.setSpyDurationMin(payload.minutes);
             case 'resetPhaseDurations':
                 return this.engine.resetPhaseDurations(payload.mode);
             case 'setTotalRounds':
@@ -312,6 +314,8 @@ export class RoomManager
                 return this.engine.togglePause();
             case 'skipCurrentPhase':
                 return this.engine.skipCurrentPhase();
+            case 'declareSpyGuessed':
+                return this.engine.declareSpyGuessed();
             case 'nextRound':
                 return this.engine.nextRound();
             case 'returnToLobby':
@@ -353,6 +357,15 @@ export class RoomManager
             return this.engine.setPhaseDuration(phaseKey, seconds);
         }
         return this._sendPlayerHostControl('setPhaseDuration', { phaseKey, seconds });
+    }
+
+    setSpyDurationMin (minutes)
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.setSpyDurationMin(minutes);
+        }
+        return this._sendPlayerHostControl('setSpyDurationMin', { minutes });
     }
 
     resetPhaseDurations (mode)
@@ -461,6 +474,15 @@ export class RoomManager
             return this.engine.skipCurrentPhase();
         }
         return this._sendPlayerHostControl('skipCurrentPhase');
+    }
+
+    declareSpyGuessed ()
+    {
+        if (this.role === 'host' && this.engine)
+        {
+            return this.engine.declareSpyGuessed();
+        }
+        return this._sendPlayerHostControl('declareSpyGuessed');
     }
 
     nextRound ()
@@ -646,6 +668,61 @@ export class RoomManager
             code: this.code,
             playerId: this.localPlayerId,
             order
+        });
+    }
+
+    setSpySuspect (targetPlayerId)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SPY_SUSPECT',
+            code: this.code,
+            playerId: this.localPlayerId,
+            targetPlayerId
+        });
+    }
+
+    lockSpyVote (targetPlayerId)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SPY_LOCK_VOTE',
+            code: this.code,
+            playerId: this.localPlayerId,
+            targetPlayerId
+        });
+    }
+
+    unlockSpyVote ()
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SPY_UNLOCK_VOTE',
+            code: this.code,
+            playerId: this.localPlayerId
+        });
+    }
+
+    submitSpyGuess (listingId)
+    {
+        if (this.role !== 'player' || !this.code || !this.localPlayerId)
+        {
+            return;
+        }
+        this._sendToHost({
+            type: 'SPY_GUESS_LISTING',
+            code: this.code,
+            playerId: this.localPlayerId,
+            listingId
         });
     }
 
@@ -1127,6 +1204,22 @@ export class RoomManager
                 {
                     this.engine.lockVoteOrder(msg.playerId || boundPlayerId, msg.order);
                 }
+                else if (msg.type === 'SPY_SUSPECT')
+                {
+                    this.engine.setSpySuspect(msg.playerId || boundPlayerId, msg.targetPlayerId);
+                }
+                else if (msg.type === 'SPY_LOCK_VOTE')
+                {
+                    this.engine.lockSpyVote(msg.playerId || boundPlayerId, msg.targetPlayerId);
+                }
+                else if (msg.type === 'SPY_UNLOCK_VOTE')
+                {
+                    this.engine.unlockSpyVote(msg.playerId || boundPlayerId);
+                }
+                else if (msg.type === 'SPY_GUESS_LISTING')
+                {
+                    this.engine.submitSpyGuess(msg.playerId || boundPlayerId, msg.listingId);
+                }
                 else if (msg.type === 'HOST_CONTROL')
                 {
                     this._executeHostControl(msg.playerId || boundPlayerId, msg.action, msg.payload || {});
@@ -1272,6 +1365,22 @@ export class RoomManager
             else if (msg.type === 'LOCK_VOTE_ORDER')
             {
                 this.engine.lockVoteOrder(msg.playerId, msg.order);
+            }
+            else if (msg.type === 'SPY_SUSPECT')
+            {
+                this.engine.setSpySuspect(msg.playerId, msg.targetPlayerId);
+            }
+            else if (msg.type === 'SPY_LOCK_VOTE')
+            {
+                this.engine.lockSpyVote(msg.playerId, msg.targetPlayerId);
+            }
+            else if (msg.type === 'SPY_UNLOCK_VOTE')
+            {
+                this.engine.unlockSpyVote(msg.playerId);
+            }
+            else if (msg.type === 'SPY_GUESS_LISTING')
+            {
+                this.engine.submitSpyGuess(msg.playerId, msg.listingId);
             }
             else if (msg.type === 'HOST_CONTROL')
             {
