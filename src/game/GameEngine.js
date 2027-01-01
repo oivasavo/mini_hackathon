@@ -39,6 +39,18 @@ export const DEFAULT_SPY_DURATION_MIN = 5;
 export const MIN_SPY_DURATION_MIN = 1;
 export const MAX_SPY_DURATION_MIN = 15;
 export const SPY_CANDIDATE_COUNT = 30;
+export const MIN_SPY_CANDIDATE_COUNT = 4;
+export const MAX_SPY_CANDIDATE_COUNT = 100;
+
+export const EMOJI_SPAM_POOL = Object.freeze([
+    '🔥', '😂', '💀', '👀', '🤡', '🤑', '😱', '🤯', '🕵️', '💎', '🚀', '💩',
+    '🎉', '❤️', '👏', '🤔', '🥶', '🥵', '👻', '🐸', '🦊', '🦄', '🍕', '💸',
+    '⚡', '🎯', '👑', '🫡', '😭', '🫠', '🤝', '🚩', '💣', '🎭', '🧠', '🥳'
+]);
+
+function pickRandomEmojis(count = 3) {
+    return shuffleArray(EMOJI_SPAM_POOL).slice(0, count);
+}
 
 export const EDITABLE_PHASE_KEYS = Object.freeze([
     'part1',
@@ -144,6 +156,10 @@ export class GameEngine {
             vote: PHASE_DURATIONS_SEC.vote
         };
         this.spyDurationMin = DEFAULT_SPY_DURATION_MIN;
+        this.spyCandidateCount = SPY_CANDIDATE_COUNT;
+        this.spyAutoEliminate = false;
+        this.spyMineReveal = false;
+        this.emojiSpamEnabled = true;
         this.usedListingIds = new Set(); // Persists for the entire room lifetime
 
         this.listings = [];
@@ -155,7 +171,10 @@ export class GameEngine {
         this.safetyQuipCount = 0; // Per-round SafetyQuip sequence counter
         this.lastRoundSummary = null;
         this.spyPlayerId = null; // spyTori chosen spy player ID
-        this.spyCandidateListings = []; // 30 shuffled listings shown to the spy (1 real + 29 decoys)
+        this.spyFirstPlayerId = null; // spyTori randomized first guesser / asker
+        this.spyCandidateListings = []; // Shuffled listings shown to the spy (1 real + decoys)
+        this.spyAutoElimOrder = []; // Shuffled decoy IDs eliminated progressively over time
+        this.spyAutoEliminatedIds = []; // Decoy IDs already auto-crossed out
         this.spyGuessedListing = null; // Listing the spy guessed (if they took a shot)
         this.spyOutcome = null; // spyTori final outcome summary
 
@@ -264,6 +283,77 @@ export class GameEngine {
         this.spyDurationMin = clamped;
         this._notify();
         return true;
+    }
+
+    setSpyCandidateCount(rawCount) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const parsed = Number(rawCount);
+        if (!Number.isFinite(parsed)) {
+            return false;
+        }
+        const clamped = Math.max(
+            MIN_SPY_CANDIDATE_COUNT,
+            Math.min(MAX_SPY_CANDIDATE_COUNT, Math.round(parsed))
+        );
+        if (this.spyCandidateCount === clamped) {
+            return true;
+        }
+        this.spyCandidateCount = clamped;
+        this._notify();
+        return true;
+    }
+
+    setSpyAutoEliminate(enabled) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const next = Boolean(enabled);
+        if (this.spyAutoEliminate === next) {
+            return true;
+        }
+        this.spyAutoEliminate = next;
+        this._notify();
+        return true;
+    }
+
+    toggleSpyAutoEliminate() {
+        return this.setSpyAutoEliminate(!this.spyAutoEliminate);
+    }
+
+    setSpyMineReveal(enabled) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const next = Boolean(enabled);
+        if (this.spyMineReveal === next) {
+            return true;
+        }
+        this.spyMineReveal = next;
+        this._notify();
+        return true;
+    }
+
+    toggleSpyMineReveal() {
+        return this.setSpyMineReveal(!this.spyMineReveal);
+    }
+
+    setEmojiSpamEnabled(enabled) {
+        if (this.phase !== 'waiting') {
+            return false;
+        }
+        const next = Boolean(enabled);
+        if (this.emojiSpamEnabled === next) {
+            return true;
+        }
+        this.emojiSpamEnabled = next;
+        this._notify();
+        return true;
+    }
+
+    toggleEmojiSpam() {
+        return this.setEmojiSpamEnabled(!this.emojiSpamEnabled);
     }
 
     resetPhaseDurations(mode = this.gameMode) {
@@ -485,6 +575,9 @@ export class GameEngine {
                 if (this.spyPlayerId === previousId) {
                     this.spyPlayerId = playerId;
                 }
+                if (this.spyFirstPlayerId === previousId) {
+                    this.spyFirstPlayerId = playerId;
+                }
                 for (const p of this.players) {
                     if (p.currentRound?.spyVoteTargetId === previousId) {
                         p.currentRound.spyVoteTargetId = playerId;
@@ -516,6 +609,7 @@ export class GameEngine {
             id: playerId,
             name,
             characterId: pickCharacterForPlayer(this.players),
+            emojis: pickRandomEmojis(3),
             totalPoints: 0,
             connected: true,
             currentRound: createEmptyRoundGuesses(),
@@ -615,6 +709,7 @@ export class GameEngine {
             .filter((p) => p.connected)
             .map((p) => ({
                 ...p,
+                emojis: pickRandomEmojis(3),
                 totalPoints: 0,
                 currentRound: createEmptyRoundGuesses(),
                 lastRoundResult: null,
@@ -633,15 +728,25 @@ export class GameEngine {
         this.spyOutcome = null;
         this.spyGuessedListing = null;
         this.spyCandidateListings = [];
+        this.spyAutoElimOrder = [];
+        this.spyAutoEliminatedIds = [];
         if (isSpyTori && this.players.length > 0) {
             const spyIdx = Math.floor(Math.random() * this.players.length);
             this.spyPlayerId = this.players[spyIdx].id;
+            const firstIdx = Math.floor(Math.random() * this.players.length);
+            this.spyFirstPlayerId = this.players[firstIdx].id;
         }
         else {
             this.spyPlayerId = null;
+            this.spyFirstPlayerId = null;
         }
         if (isSpyTori && picked[0]) {
             this.spyCandidateListings = this._buildSpyCandidateListings(picked[0]);
+            this.spyAutoElimOrder = shuffleArray(
+                this.spyCandidateListings
+                    .filter((item) => item.id !== picked[0].id)
+                    .map((item) => item.id)
+            );
         }
         this.paused = false;
 
@@ -664,7 +769,10 @@ export class GameEngine {
         this.safetyQuipCount = 0;
         this.lastRoundSummary = null;
         this.spyPlayerId = null;
+        this.spyFirstPlayerId = null;
         this.spyCandidateListings = [];
+        this.spyAutoElimOrder = [];
+        this.spyAutoEliminatedIds = [];
         this.spyGuessedListing = null;
         this.spyOutcome = null;
         this.listings = [];
@@ -811,7 +919,7 @@ export class GameEngine {
             )
         );
 
-        const neededDecoys = SPY_CANDIDATE_COUNT - 1;
+        const neededDecoys = Math.max(0, this.spyCandidateCount - 1);
         const decoys = sameCategory.slice(0, neededDecoys);
 
         if (decoys.length < neededDecoys) {
@@ -1307,12 +1415,29 @@ export class GameEngine {
         this.timeRemainingMs = Math.max(0, this.timeRemainingMs - elapsed);
         const remainingSec = Math.ceil(this.timeRemainingMs / 1000);
 
+        let autoElimChanged = false;
+        if (
+            this.phase === 'spy_play'
+            && this.spyAutoEliminate
+            && this.spyAutoElimOrder.length > 1
+            && this.phaseDurationMs > 0
+        ) {
+            const elapsedMs = Math.max(0, this.phaseDurationMs - this.timeRemainingMs);
+            const ratio = Math.min(1, elapsedMs / this.phaseDurationMs);
+            const maxAutoElim = this.spyAutoElimOrder.length - 1;
+            const targetCount = Math.min(maxAutoElim, Math.floor(ratio * this.spyAutoElimOrder.length));
+            if (targetCount > this.spyAutoEliminatedIds.length) {
+                this.spyAutoEliminatedIds = this.spyAutoElimOrder.slice(0, targetCount);
+                autoElimChanged = true;
+            }
+        }
+
         if (this.timeRemainingMs <= 0) {
             this._advanceFromTimedPhase();
             return;
         }
 
-        if (remainingSec !== this._lastBroadcastSec) {
+        if (remainingSec !== this._lastBroadcastSec || autoElimChanged) {
             this._lastBroadcastSec = remainingSec;
             this._notify();
         }
@@ -2293,6 +2418,13 @@ export class GameEngine {
             ? (this.gameMode === 'spy_tori' ? 1 : this.totalRounds)
             : this.matchRounds;
 
+        const spyFirstObj = (this.gameMode === 'spy_tori' && (this.phase === 'countdown' || this.phase === 'spy_play'))
+            ? (this.players.find((p) => p.id === this.spyFirstPlayerId) || null)
+            : null;
+        const spyFirstPlayer = spyFirstObj
+            ? { id: spyFirstObj.id, name: spyFirstObj.name, characterId: spyFirstObj.characterId }
+            : null;
+
         return {
             role: 'host',
             code: meta.code || null,
@@ -2310,6 +2442,11 @@ export class GameEngine {
             closestBonus: this.closestBonus,
             phaseDurationsSec: { ...this.phaseDurationsSec },
             spyDurationMin: this.spyDurationMin,
+            spyCandidateCount: this.spyCandidateCount,
+            spyAutoEliminate: this.spyAutoEliminate,
+            spyMineReveal: this.spyMineReveal,
+            emojiSpamEnabled: this.emojiSpamEnabled,
+            spyFirstPlayer,
             selectedCategories: [...this.selectedCategories],
             priceRange: this.getEffectivePriceRange(),
             availableListingCount: this.getAvailableListingCount(),
@@ -2391,6 +2528,13 @@ export class GameEngine {
                 .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId }))
             : null;
 
+        const spyFirstObj = (this.gameMode === 'spy_tori' && (this.phase === 'countdown' || this.phase === 'spy_play'))
+            ? (this.players.find((p) => p.id === this.spyFirstPlayerId) || null)
+            : null;
+        const spyFirstPlayer = spyFirstObj
+            ? { id: spyFirstObj.id, name: spyFirstObj.name, characterId: spyFirstObj.characterId }
+            : null;
+
         return {
             role: 'player',
             code: meta.code || null,
@@ -2408,6 +2552,11 @@ export class GameEngine {
             closestBonus: this.closestBonus,
             phaseDurationsSec: { ...this.phaseDurationsSec },
             spyDurationMin: this.spyDurationMin,
+            spyCandidateCount: this.spyCandidateCount,
+            spyAutoEliminate: this.spyAutoEliminate,
+            spyMineReveal: this.spyMineReveal,
+            emojiSpamEnabled: this.emojiSpamEnabled,
+            spyFirstPlayer,
             selectedCategories: isHostPlayer ? [...this.selectedCategories] : null,
             priceRange: isHostPlayer ? this.getEffectivePriceRange() : null,
             availableListingCount: isHostPlayer ? this.getAvailableListingCount() : null,
@@ -2422,6 +2571,9 @@ export class GameEngine {
             spyVoteTargets,
             spyCandidateListings: (this.phase === 'spy_play' && isSpy)
                 ? this.spyCandidateListings.map((item) => ({ ...item }))
+                : null,
+            spyAutoEliminatedIds: (this.phase === 'spy_play' && isSpy)
+                ? [...this.spyAutoEliminatedIds]
                 : null,
             spyLockedCount,
             spyEligibleCount,
@@ -2440,6 +2592,7 @@ export class GameEngine {
                     id: player.id,
                     name: player.name,
                     characterId: player.characterId,
+                    emojis: Array.isArray(player.emojis) ? [...player.emojis] : pickRandomEmojis(3),
                     totalPoints: player.totalPoints,
                     currentRound: { ...player.currentRound },
                     hasGuessed: this._hasGuessedCurrentPart(player),

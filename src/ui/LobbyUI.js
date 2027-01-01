@@ -4,10 +4,13 @@ import {
     ALLOWED_ROUND_COUNTS,
     DEFAULT_SPY_DURATION_MIN,
     MAX_PHASE_DURATION_SEC,
+    MAX_SPY_CANDIDATE_COUNT,
     MAX_SPY_DURATION_MIN,
     MIN_PHASE_DURATION_SEC,
+    MIN_SPY_CANDIDATE_COUNT,
     MIN_SPY_DURATION_MIN,
-    PHASE_DURATIONS_SEC
+    PHASE_DURATIONS_SEC,
+    SPY_CANDIDATE_COUNT
 } from '../game/GameEngine';
 import {
     CLOSEST_BONUS_POINTS,
@@ -159,6 +162,7 @@ export class LobbyUI {
             vote: PHASE_DURATIONS_SEC.vote
         };
         this._lastSpyDurationMin = DEFAULT_SPY_DURATION_MIN;
+        this._lastSpyCandidateCount = SPY_CANDIDATE_COUNT;
 
         this._renderShell();
         this._cacheElements();
@@ -557,6 +561,99 @@ export class LobbyUI {
                                 </div>
                             </div>
 
+                            <!-- Host-only spyTori Options (collapsible) -->
+                            <div class="tori-categories-box tori-spy-options-box is-hidden" style="margin-top: 10px;" data-el="hostSpyOptionsBox">
+                                <button type="button" class="tori-cat-toggle-head" data-el="spyOptionsCollapseBtn" aria-expanded="false">
+                                    <span class="tori-rounds-label">spyTori options (<span data-el="spyOptionsSummaryText">${SPY_CANDIDATE_COUNT} listings</span>)</span>
+                                    <span class="tori-cat-chevron" data-el="spyOptionsChevron">▾</span>
+                                </button>
+                                <div class="tori-cat-panel is-hidden" data-el="spyOptionsPanel">
+                                    <div class="tori-timers-list">
+                                        <div class="tori-timer-row">
+                                            <span class="tori-timer-row-label">Context listings for Spy</span>
+                                            <div class="tori-timer-stepper">
+                                                <button
+                                                    type="button"
+                                                    class="tori-timer-step-btn"
+                                                    data-spy-count-step="-5"
+                                                    aria-label="Decrease spy context listings by 5"
+                                                >−5</button>
+                                                <div class="tori-timer-input-wrap">
+                                                    <input
+                                                        type="text"
+                                                        inputmode="numeric"
+                                                        pattern="[0-9]*"
+                                                        maxlength="3"
+                                                        class="tori-timer-input"
+                                                        data-el="spyCountInput"
+                                                        value="${SPY_CANDIDATE_COUNT}"
+                                                        aria-label="Number of context listings for the spy"
+                                                    />
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    class="tori-timer-step-btn"
+                                                    data-spy-count-step="5"
+                                                    aria-label="Increase spy context listings by 5"
+                                                >+5</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="tori-scoring-divider"></div>
+                                    <div class="tori-spy-toggles-stack">
+                                        <button
+                                            type="button"
+                                            class="tori-bonus-toggle"
+                                            role="switch"
+                                            aria-checked="false"
+                                            data-el="spyAutoElimBtn"
+                                        >
+                                            <span class="tori-bonus-toggle-text">
+                                                <span class="tori-bonus-toggle-title">Auto cross-out decoys</span>
+                                                <span class="tori-bonus-toggle-sub">Fake listings cross out over time as the clock runs down</span>
+                                            </span>
+                                            <span class="tori-switch" aria-hidden="true">
+                                                <span class="tori-switch-thumb"></span>
+                                            </span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="tori-bonus-toggle"
+                                            role="switch"
+                                            aria-checked="false"
+                                            data-el="spyMineRevealBtn"
+                                        >
+                                            <span class="tori-bonus-toggle-text">
+                                                <span class="tori-bonus-toggle-title">Mine out picture</span>
+                                                <span class="tori-bonus-toggle-sub">Non-spies mine away white blocks to reveal the listing</span>
+                                            </span>
+                                            <span class="tori-switch" aria-hidden="true">
+                                                <span class="tori-switch-thumb"></span>
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Host-only Emoji Rain Toggle (all gamemodes) -->
+                            <div class="tori-rounds-box tori-emoji-setting-box is-hidden" style="margin-top: 10px;" data-el="hostEmojiSpamBox">
+                                <button
+                                    type="button"
+                                    class="tori-bonus-toggle is-active"
+                                    role="switch"
+                                    aria-checked="true"
+                                    data-el="emojiSpamBtn"
+                                >
+                                    <span class="tori-bonus-toggle-text">
+                                        <span class="tori-bonus-toggle-title">Emoji spam on TV</span>
+                                        <span class="tori-bonus-toggle-sub">Give every player 3 random emojis to drop down the host screen</span>
+                                    </span>
+                                    <span class="tori-switch" aria-hidden="true">
+                                        <span class="tori-switch-thumb"></span>
+                                    </span>
+                                </button>
+                            </div>
+
                             <!-- Host-only Category Toggles -->
                             <div class="tori-categories-box is-hidden" style="margin-top: 10px;" data-el="hostCategoriesBox">
                                 <button type="button" class="tori-cat-toggle-head" data-el="catCollapseBtn" aria-expanded="false">
@@ -821,6 +918,17 @@ export class LobbyUI {
             timerStepButtons: Array.from(this.root.querySelectorAll('[data-timer-step]')),
             timerInputs: Array.from(this.root.querySelectorAll('[data-timer-input]')),
             timersResetBtn: q('[data-el="timersResetBtn"]'),
+            hostSpyOptionsBox: q('[data-el="hostSpyOptionsBox"]'),
+            spyOptionsCollapseBtn: q('[data-el="spyOptionsCollapseBtn"]'),
+            spyOptionsSummaryText: q('[data-el="spyOptionsSummaryText"]'),
+            spyOptionsChevron: q('[data-el="spyOptionsChevron"]'),
+            spyOptionsPanel: q('[data-el="spyOptionsPanel"]'),
+            spyCountStepButtons: Array.from(this.root.querySelectorAll('[data-spy-count-step]')),
+            spyCountInput: q('[data-el="spyCountInput"]'),
+            spyAutoElimBtn: q('[data-el="spyAutoElimBtn"]'),
+            spyMineRevealBtn: q('[data-el="spyMineRevealBtn"]'),
+            hostEmojiSpamBox: q('[data-el="hostEmojiSpamBox"]'),
+            emojiSpamBtn: q('[data-el="emojiSpamBtn"]'),
             hostCategoriesBox: q('[data-el="hostCategoriesBox"]'),
             catCollapseBtn: q('[data-el="catCollapseBtn"]'),
             catCountText: q('[data-el="catCountText"]'),
@@ -1083,6 +1191,70 @@ export class LobbyUI {
                 event.preventDefault();
                 this.els.spyTimerInput.blur();
             }
+        });
+
+        this.els.spyOptionsCollapseBtn.addEventListener('click', () => {
+            const isOpen = !this.els.spyOptionsPanel.classList.contains('is-hidden');
+            this.els.spyOptionsPanel.classList.toggle('is-hidden', isOpen);
+            this.els.spyOptionsCollapseBtn.setAttribute('aria-expanded', String(!isOpen));
+            this.els.spyOptionsChevron.textContent = isOpen ? '▾' : '▴';
+        });
+
+        for (const btn of this.els.spyCountStepButtons) {
+            btn.addEventListener('click', () => {
+                const delta = Number(btn.getAttribute('data-spy-count-step'));
+                const current = this._lastSpyCandidateCount ?? SPY_CANDIDATE_COUNT;
+                const next = Math.max(MIN_SPY_CANDIDATE_COUNT, Math.min(MAX_SPY_CANDIDATE_COUNT, current + delta));
+                this.roomManager.setSpyCandidateCount(next);
+            });
+        }
+
+        this.els.spyCountInput.addEventListener('input', () => {
+            const digitsOnly = this.els.spyCountInput.value.replace(/\D/g, '').slice(0, 3);
+            if (this.els.spyCountInput.value !== digitsOnly) {
+                this.els.spyCountInput.value = digitsOnly;
+            }
+            if (digitsOnly === '') {
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            if (Number.isFinite(parsed) && parsed >= MIN_SPY_CANDIDATE_COUNT && parsed <= MAX_SPY_CANDIDATE_COUNT) {
+                this.roomManager.setSpyCandidateCount(parsed);
+            }
+        });
+
+        this.els.spyCountInput.addEventListener('blur', () => {
+            const digitsOnly = this.els.spyCountInput.value.replace(/\D/g, '').slice(0, 3);
+            const fallback = this._lastSpyCandidateCount ?? SPY_CANDIDATE_COUNT;
+            if (digitsOnly === '') {
+                this.els.spyCountInput.value = String(fallback);
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            const clamped = Number.isFinite(parsed)
+                ? Math.max(MIN_SPY_CANDIDATE_COUNT, Math.min(MAX_SPY_CANDIDATE_COUNT, parsed))
+                : fallback;
+            this.els.spyCountInput.value = String(clamped);
+            this.roomManager.setSpyCandidateCount(clamped);
+        });
+
+        this.els.spyCountInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.els.spyCountInput.blur();
+            }
+        });
+
+        this.els.spyAutoElimBtn.addEventListener('click', () => {
+            this.roomManager.toggleSpyAutoEliminate();
+        });
+
+        this.els.spyMineRevealBtn.addEventListener('click', () => {
+            this.roomManager.toggleSpyMineReveal();
+        });
+
+        this.els.emojiSpamBtn.addEventListener('click', () => {
+            this.roomManager.toggleEmojiSpam();
         });
 
         this.els.catCollapseBtn.addEventListener('click', () => {
@@ -1641,6 +1813,11 @@ export class LobbyUI {
         const activeScammersTaskMeta = getScammersTaskMeta(activeScammersTask);
         const spyDurationMin = state.spyDurationMin ?? DEFAULT_SPY_DURATION_MIN;
         this._lastSpyDurationMin = spyDurationMin;
+        const spyCandidateCount = state.spyCandidateCount ?? SPY_CANDIDATE_COUNT;
+        this._lastSpyCandidateCount = spyCandidateCount;
+        const spyAutoElim = Boolean(state.spyAutoEliminate);
+        const spyMineReveal = Boolean(state.spyMineReveal);
+        const emojiSpamOn = state.emojiSpamEnabled !== false;
 
         this.els.bannerSubtitle.textContent = isScammersMode
             ? activeScammersTaskMeta.description
@@ -1651,6 +1828,8 @@ export class LobbyUI {
         this.els.hostRoundsBox.classList.toggle('is-hidden', !showSettingsControls || isSpyMode);
         this.els.hostScoringBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode || isSpyMode);
         this.els.hostTimersBox.classList.toggle('is-hidden', !showSettingsControls);
+        this.els.hostSpyOptionsBox.classList.toggle('is-hidden', !showSettingsControls || !isSpyMode);
+        this.els.hostEmojiSpamBox.classList.toggle('is-hidden', !showSettingsControls);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !showSettingsControls);
         this.els.hostPriceRangeBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode || isSpyMode);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost || (isPlayerHost && this._vipTab !== 'game'));
@@ -1661,7 +1840,7 @@ export class LobbyUI {
         const bonusOn = Boolean(state.closestBonus);
         const bonusSuffix = bonusOn ? ` • +${CLOSEST_BONUS_POINTS} Closest Bonus` : '';
         this.els.guestRoundsValue.textContent = isSpyMode
-            ? `${activeGameModeMeta.label} • 1 round • ${spyDurationMin} min`
+            ? `${activeGameModeMeta.label} • 1 round • ${spyDurationMin} min • ${spyCandidateCount} listings`
             : (isScammersMode
                 ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
                 : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`);
@@ -1724,6 +1903,27 @@ export class LobbyUI {
                     ? spyDurationMin <= MIN_SPY_DURATION_MIN
                     : spyDurationMin >= MAX_SPY_DURATION_MIN;
             }
+
+            const spySummaryParts = [`${spyCandidateCount} listings`];
+            if (spyAutoElim) spySummaryParts.push('auto cross-out');
+            if (spyMineReveal) spySummaryParts.push('mine photo');
+            this.els.spyOptionsSummaryText.textContent = spySummaryParts.join(' • ');
+            if (document.activeElement !== this.els.spyCountInput) {
+                this.els.spyCountInput.value = String(spyCandidateCount);
+            }
+            for (const btn of this.els.spyCountStepButtons) {
+                const delta = Number(btn.getAttribute('data-spy-count-step'));
+                btn.disabled = delta < 0
+                    ? spyCandidateCount <= MIN_SPY_CANDIDATE_COUNT
+                    : spyCandidateCount >= MAX_SPY_CANDIDATE_COUNT;
+            }
+            this.els.spyAutoElimBtn.classList.toggle('is-active', spyAutoElim);
+            this.els.spyAutoElimBtn.setAttribute('aria-checked', String(spyAutoElim));
+            this.els.spyMineRevealBtn.classList.toggle('is-active', spyMineReveal);
+            this.els.spyMineRevealBtn.setAttribute('aria-checked', String(spyMineReveal));
+
+            this.els.emojiSpamBtn.classList.toggle('is-active', emojiSpamOn);
+            this.els.emojiSpamBtn.setAttribute('aria-checked', String(emojiSpamOn));
 
             for (const inputEl of this.els.timerInputs) {
                 const key = inputEl.getAttribute('data-timer-input');

@@ -6,6 +6,11 @@ import { SCAMMERS_MAX_TITLE_LENGTH, SCAMMERS_POINTS } from '../game/scammersTitl
 import { soundFX } from '../audio/SoundFX';
 import { setListingImage } from './listingImage';
 
+const SPY_MINE_COLS = 4;
+const SPY_MINE_ROWS = 4;
+const SPY_MINE_TOTAL = SPY_MINE_COLS * SPY_MINE_ROWS;
+const EMOJI_SPAM_COOLDOWN_MS = 120;
+
 const PLAYER_PHASE_TITLES = {
     part1: 'Title',
     part2: 'Image',
@@ -96,11 +101,18 @@ export class PlayerGameView
         this._selectedSpyTargetId = null;
         this._spySecretHidden = false;
         this._lastSpyListingsKey = null;
+        this._lastSpyAutoElimKey = null;
         this._spyCandidates = [];
         this._spyEliminatedIds = new Set();
+        this._spyAutoEliminatedIds = new Set();
         this._spySearchQuery = '';
         this._spyInspectingId = null;
         this._spyGuessArmed = false;
+        this._spyMineRoundKey = null;
+        this._spyMinedBlocks = new Set();
+        this._isMiningPointerDown = false;
+        this._lastEmojiBarKey = null;
+        this._lastEmojiSentAt = 0;
         this._lastPlayerSpyOutcomeKey = null;
         this._rankedVoteOrder = [];
         this._rankedChoicesSignature = null;
@@ -143,11 +155,17 @@ export class PlayerGameView
         this._selectedSpyTargetId = null;
         this._spySecretHidden = false;
         this._lastSpyListingsKey = null;
+        this._lastSpyAutoElimKey = null;
         this._spyCandidates = [];
         this._spyEliminatedIds.clear();
+        this._spyAutoEliminatedIds.clear();
         this._spySearchQuery = '';
         this._spyInspectingId = null;
         this._spyGuessArmed = false;
+        this._spyMineRoundKey = null;
+        this._spyMinedBlocks.clear();
+        this._isMiningPointerDown = false;
+        this._lastEmojiBarKey = null;
         this._lastPlayerSpyOutcomeKey = null;
         this._rankedVoteOrder = [];
         this._rankedChoicesSignature = null;
@@ -285,6 +303,24 @@ export class PlayerGameView
         this.els.resultsView.classList.toggle('is-hidden', !showGameTab || !isResults);
         this.els.gameOverView.classList.toggle('is-hidden', !showGameTab || !isGameOver);
 
+        // Emoji Spam Bar (shown across ALL gamemodes & in-game phases when enabled by host)
+        const myEmojis = Array.isArray(me.emojis) ? me.emojis : [];
+        const showEmojiBar = showGameTab && Boolean(state.emojiSpamEnabled) && myEmojis.length > 0;
+        this.els.emojiSpamBar.classList.toggle('is-hidden', !showEmojiBar);
+        if (showEmojiBar)
+        {
+            const emojiKey = myEmojis.join('|');
+            if (this._lastEmojiBarKey !== emojiKey)
+            {
+                this._lastEmojiBarKey = emojiKey;
+                this.els.emojiSpamButtons.innerHTML = myEmojis.map((em) => `
+                    <button type="button" class="tori-emoji-btn" data-emoji-val="${escapeHtml(em)}" aria-label="Drop ${escapeHtml(em)} on TV">
+                        ${escapeHtml(em)}
+                    </button>
+                `).join('');
+            }
+        }
+
         if (isGuessing || isCountdown)
         {
             this._renderTimedPhase(state, me);
@@ -419,6 +455,9 @@ export class PlayerGameView
                                 <div class="tori-timer-fill" data-el="timerFill"></div>
                             </div>
 
+                            <!-- spyTori First Guesser Banner -->
+                            <div class="tori-spy-first-banner is-hidden" data-el="spyFirstBanner"></div>
+
                             <!-- spyTori Privacy Toggle & Role Banner -->
                             <div class="tori-spy-secret-bar is-hidden" data-el="spySecretBar">
                                 <span class="tori-spy-role-pill" data-el="spyRolePill">🔍 Secret Item</span>
@@ -440,24 +479,17 @@ export class PlayerGameView
                                     <span class="tori-spy-card-cat-label">Category:</span>
                                     <span class="tori-cat-tag" data-el="spyCardCategory">Category</span>
                                 </div>
-                                <p class="tori-spy-card-tip">
-                                    1 of the 30 listings below is the secret item. Tap any card to inspect its bio, cross off decoys, or guess it — a wrong guess loses!
+                                <p class="tori-spy-card-tip" data-el="spyCardTip">
+                                    Tap any picture below to view its title &amp; bio, cross off decoys, or guess it — a wrong guess loses!
                                 </p>
                             </div>
 
-                            <!-- spyTori 30-Listing Reference & Guess Browser (Spy only) -->
+                            <!-- spyTori Scrollable 2-Column Listing Reference & Guess Browser (Spy only) -->
                             <div class="tori-spy-listings-stage is-hidden" data-el="spyListingsStage">
                                 <div class="tori-spy-listings-head">
                                     <span class="tori-spy-vote-title">Possible Listings</span>
                                     <span class="tori-player-count" data-el="spyListingsCount">30 left</span>
                                 </div>
-                                <input
-                                    type="search"
-                                    class="tori-input tori-spy-search-input"
-                                    placeholder="Filter listings by title or bio..."
-                                    autocomplete="off"
-                                    data-el="spyListingsFilter"
-                                />
                                 <div class="tori-spy-listings-grid" data-el="spyListingsGrid"></div>
                             </div>
 
@@ -466,8 +498,14 @@ export class PlayerGameView
                                 <div class="tori-player-clue-meta is-hidden" data-el="clueCategoryWrap">
                                     <span class="tori-cat-tag" data-el="clueCategory">Category</span>
                                 </div>
+                                <div class="tori-mine-prompt is-hidden" data-el="minePrompt">
+                                    ⛏ Tap the white blocks to mine out the photo!
+                                </div>
                                 <div class="tori-player-clue-headline" data-el="clueHeadline">Headline</div>
-                                <img class="tori-player-clue-img is-hidden" alt="Listing photo" data-el="clueImage" />
+                                <div class="tori-mine-img-wrap" data-el="clueImageWrap">
+                                    <img class="tori-player-clue-img is-hidden" alt="Listing photo" data-el="clueImage" />
+                                    <div class="tori-mine-grid is-hidden" data-el="mineGrid"></div>
+                                </div>
                                 <p class="tori-player-clue-desc is-hidden" data-el="clueDescription"></p>
                             </div>
 
@@ -625,6 +663,12 @@ export class PlayerGameView
                             <span>Waiting for host</span>
                         </div>
                     </div>
+
+                    <!-- Emoji Spam Bar (all gamemodes, toggled by host) -->
+                    <div class="tori-emoji-bar is-hidden" data-el="emojiSpamBar">
+                        <span class="tori-emoji-bar-label">Drop on TV</span>
+                        <div class="tori-emoji-bar-btns" data-el="emojiSpamButtons"></div>
+                    </div>
                 </div>
             </main>
 
@@ -718,6 +762,7 @@ export class PlayerGameView
             timerValue: q('[data-el="timerValue"]'),
             timerFill: q('[data-el="timerFill"]'),
 
+            spyFirstBanner: q('[data-el="spyFirstBanner"]'),
             spySecretBar: q('[data-el="spySecretBar"]'),
             spyRolePill: q('[data-el="spyRolePill"]'),
             spyToggleHideBtn: q('[data-el="spyToggleHideBtn"]'),
@@ -725,9 +770,9 @@ export class PlayerGameView
             spyUnhideBtn: q('[data-el="spyUnhideBtn"]'),
             spyRoleCard: q('[data-el="spyRoleCard"]'),
             spyCardCategory: q('[data-el="spyCardCategory"]'),
+            spyCardTip: q('[data-el="spyCardTip"]'),
             spyListingsStage: q('[data-el="spyListingsStage"]'),
             spyListingsCount: q('[data-el="spyListingsCount"]'),
-            spyListingsFilter: q('[data-el="spyListingsFilter"]'),
             spyListingsGrid: q('[data-el="spyListingsGrid"]'),
             spyGuessModal: q('[data-el="spyGuessModal"]'),
             spyGuessModalCat: q('[data-el="spyGuessModalCat"]'),
@@ -738,6 +783,11 @@ export class PlayerGameView
             spyGuessElimBtn: q('[data-el="spyGuessElimBtn"]'),
             spyGuessSubmitBtn: q('[data-el="spyGuessSubmitBtn"]'),
             playerClueBox: q('[data-el="playerClueBox"]'),
+            minePrompt: q('[data-el="minePrompt"]'),
+            clueImageWrap: q('[data-el="clueImageWrap"]'),
+            mineGrid: q('[data-el="mineGrid"]'),
+            emojiSpamBar: q('[data-el="emojiSpamBar"]'),
+            emojiSpamButtons: q('[data-el="emojiSpamButtons"]'),
             spyVoteStage: q('[data-el="spyVoteStage"]'),
             spyVoteProgress: q('[data-el="spyVoteProgress"]'),
             spyVoteList: q('[data-el="spyVoteList"]'),
@@ -967,10 +1017,60 @@ export class PlayerGameView
             this.roomManager.unlockSpyVote();
         });
 
-        this.els.spyListingsFilter.addEventListener('input', () =>
+        this.els.mineGrid.addEventListener('pointerdown', (event) =>
         {
-            this._spySearchQuery = this.els.spyListingsFilter.value.trim().toLowerCase();
-            this._renderSpyListingsGrid();
+            const tile = event.target.closest('[data-mine-idx]');
+            if (!tile)
+            {
+                return;
+            }
+            event.preventDefault();
+            this._isMiningPointerDown = true;
+            this._mineBlockAtTile(tile);
+        });
+
+        this.els.mineGrid.addEventListener('pointermove', (event) =>
+        {
+            if (!this._isMiningPointerDown)
+            {
+                return;
+            }
+            const el = document.elementFromPoint(event.clientX, event.clientY);
+            const tile = el?.closest ? el.closest('[data-mine-idx]') : null;
+            if (tile)
+            {
+                this._mineBlockAtTile(tile);
+            }
+        });
+
+        const endMiningDrag = () =>
+        {
+            this._isMiningPointerDown = false;
+        };
+        window.addEventListener('pointerup', endMiningDrag);
+        window.addEventListener('pointercancel', endMiningDrag);
+
+        this.els.emojiSpamButtons.addEventListener('pointerdown', (event) =>
+        {
+            const btn = event.target.closest('[data-emoji-val]');
+            if (!btn)
+            {
+                return;
+            }
+            event.preventDefault();
+            const now = performance.now();
+            if (now - this._lastEmojiSentAt < EMOJI_SPAM_COOLDOWN_MS)
+            {
+                return;
+            }
+            this._lastEmojiSentAt = now;
+            const emoji = btn.getAttribute('data-emoji-val');
+            if (!emoji)
+            {
+                return;
+            }
+            replayImpactAnimation(btn, 'tori-anim-emoji-tap');
+            this.roomManager.sendEmojiSpam(emoji);
         });
 
         this.els.spyListingsGrid.addEventListener('click', (event) =>
@@ -1481,10 +1581,13 @@ export class PlayerGameView
             this._selectedSpyTargetId = null;
             this._spySecretHidden = false;
             this._lastSpyListingsKey = null;
+            this._lastSpyAutoElimKey = null;
             this._spyCandidates = [];
             this._spyEliminatedIds.clear();
+            this._spyAutoEliminatedIds.clear();
             this._spySearchQuery = '';
-            this.els.spyListingsFilter.value = '';
+            this._spyMineRoundKey = null;
+            this._spyMinedBlocks.clear();
             this._closeSpyGuessModal();
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.guessingBody.classList.add('is-hidden');
@@ -1580,11 +1683,14 @@ export class PlayerGameView
         // Reset spyTori elements when NOT in spy_play
         if (state.phase !== 'spy_play')
         {
+            this.els.spyFirstBanner.classList.add('is-hidden');
             this.els.spySecretBar.classList.add('is-hidden');
             this.els.spyHiddenShield.classList.add('is-hidden');
             this.els.spyRoleCard.classList.add('is-hidden');
             this.els.spyListingsStage.classList.add('is-hidden');
             this.els.spyVoteStage.classList.add('is-hidden');
+            this.els.minePrompt.classList.add('is-hidden');
+            this.els.mineGrid.classList.add('is-hidden');
             this.els.playerClueBox.classList.remove('is-hidden');
             this._closeSpyGuessModal();
         }
@@ -1600,6 +1706,22 @@ export class PlayerGameView
             const lockedCount = state.spyLockedCount ?? 0;
             const eligibleCount = state.spyEligibleCount ?? 0;
             this.els.maxPointsText.textContent = `Votes locked: ${lockedCount}/${eligibleCount}`;
+
+            // Randomized First Guesser Banner
+            const firstPlayer = state.spyFirstPlayer;
+            if (firstPlayer)
+            {
+                const isMeFirst = firstPlayer.id === me.id;
+                this.els.spyFirstBanner.textContent = isMeFirst
+                    ? '🎤 You go first! Ask the first question.'
+                    : `🎤 First guesser: ${firstPlayer.name}`;
+                this.els.spyFirstBanner.classList.toggle('is-me-first', isMeFirst);
+                this.els.spyFirstBanner.classList.remove('is-hidden');
+            }
+            else
+            {
+                this.els.spyFirstBanner.classList.add('is-hidden');
+            }
 
             // Privacy bar (identical button for Spy & Non-Spy)
             this.els.spySecretBar.classList.remove('is-hidden');
@@ -1625,20 +1747,32 @@ export class PlayerGameView
                 this.els.spyRoleCard.classList.remove('is-hidden');
                 this.els.spyCardCategory.textContent = listing.category || 'Unknown';
                 this.els.playerClueBox.classList.add('is-hidden');
+                this.els.minePrompt.classList.add('is-hidden');
+                this.els.mineGrid.classList.add('is-hidden');
 
                 const candidates = Array.isArray(state.spyCandidateListings) ? state.spyCandidateListings : [];
+                const autoElimList = Array.isArray(state.spyAutoEliminatedIds) ? state.spyAutoEliminatedIds : [];
+                this.els.spyCardTip.textContent = `1 of the ${candidates.length} pictures below is the secret item. Tap a picture for title & bio, or to guess it — wrong guess loses!`;
                 this.els.spyListingsStage.classList.toggle('is-hidden', candidates.length === 0);
+
                 if (candidates.length > 0)
                 {
                     const listingsKey = candidates.map((c) => c.id).join(',');
+                    const autoElimKey = autoElimList.join(',');
                     if (this._lastSpyListingsKey !== listingsKey)
                     {
                         this._lastSpyListingsKey = listingsKey;
+                        this._lastSpyAutoElimKey = autoElimKey;
                         this._spyCandidates = candidates;
                         this._spyEliminatedIds.clear();
-                        this._spySearchQuery = '';
-                        this.els.spyListingsFilter.value = '';
+                        this._spyAutoEliminatedIds = new Set(autoElimList);
                         this._renderSpyListingsGrid();
+                    }
+                    else if (this._lastSpyAutoElimKey !== autoElimKey)
+                    {
+                        this._lastSpyAutoElimKey = autoElimKey;
+                        this._spyAutoEliminatedIds = new Set(autoElimList);
+                        this._syncSpyListingsElimClasses();
                     }
                 }
                 if (this._spyInspectingId)
@@ -1662,7 +1796,31 @@ export class PlayerGameView
                     this.els.clueCategoryWrap.classList.add('is-hidden');
                 }
 
-                if (listing.headline)
+                setListingImage(this.els.clueImage, null, listing.image);
+
+                const mineActive = Boolean(state.spyMineReveal) && Boolean(listing.image);
+                if (mineActive)
+                {
+                    const mineKey = `${state.currentRound}-${listing.id || ''}`;
+                    if (this._spyMineRoundKey !== mineKey)
+                    {
+                        this._spyMineRoundKey = mineKey;
+                        this._spyMinedBlocks.clear();
+                        this._buildMineGridDom();
+                    }
+                }
+
+                const remainingBlocks = mineActive ? Math.max(0, SPY_MINE_TOTAL - this._spyMinedBlocks.size) : 0;
+                const isLockedByMine = mineActive && remainingBlocks > 0;
+
+                this.els.mineGrid.classList.toggle('is-hidden', !isLockedByMine);
+                this.els.minePrompt.classList.toggle('is-hidden', !isLockedByMine);
+                if (isLockedByMine)
+                {
+                    this.els.minePrompt.textContent = `⛏ Mine out the white blocks to reveal the listing (${remainingBlocks} left)`;
+                }
+
+                if (!isLockedByMine && listing.headline)
                 {
                     this.els.clueHeadline.textContent = listing.headline;
                     this.els.clueHeadline.classList.remove('is-hidden');
@@ -1672,9 +1830,7 @@ export class PlayerGameView
                     this.els.clueHeadline.classList.add('is-hidden');
                 }
 
-                setListingImage(this.els.clueImage, null, listing.image);
-
-                if (listing.description)
+                if (!isLockedByMine && listing.description)
                 {
                     this.els.clueDescription.textContent = listing.description;
                     this.els.clueDescription.classList.remove('is-hidden');
@@ -2041,8 +2197,50 @@ export class PlayerGameView
         }
     }
 
+    _buildMineGridDom ()
+    {
+        const tiles = [];
+        for (let i = 0; i < SPY_MINE_TOTAL; i += 1)
+        {
+            tiles.push(`<div class="tori-mine-tile" data-mine-idx="${i}"></div>`);
+        }
+        this.els.mineGrid.innerHTML = tiles.join('');
+    }
+
+    _mineBlockAtTile (tile)
+    {
+        const idx = Number(tile.getAttribute('data-mine-idx'));
+        if (!Number.isInteger(idx) || this._spyMinedBlocks.has(idx))
+        {
+            return;
+        }
+        this._spyMinedBlocks.add(idx);
+        tile.classList.add('is-mined');
+
+        const remaining = Math.max(0, SPY_MINE_TOTAL - this._spyMinedBlocks.size);
+        if (remaining > 0)
+        {
+            soundFX.playTick(false);
+            this.els.minePrompt.textContent = `⛏ Mine out the white blocks to reveal the listing (${remaining} left)`;
+        }
+        else
+        {
+            soundFX.playGuess();
+            this._isMiningPointerDown = false;
+            if (this._lastState)
+            {
+                this.render(this._lastState);
+                replayImpactAnimation(this.els.clueHeadline, 'tori-anim-pop');
+            }
+        }
+    }
+
     _toggleSpyEliminated (listingId)
     {
+        if (this._spyAutoEliminatedIds.has(listingId))
+        {
+            return;
+        }
         if (this._spyEliminatedIds.has(listingId))
         {
             this._spyEliminatedIds.delete(listingId);
@@ -2051,49 +2249,83 @@ export class PlayerGameView
         {
             this._spyEliminatedIds.add(listingId);
         }
-        this._renderSpyListingsGrid();
+        this._syncSpyListingsElimClasses();
+    }
+
+    _syncSpyListingsElimClasses ()
+    {
+        const candidates = this._spyCandidates || [];
+        let remainingCount = 0;
+        for (const c of candidates)
+        {
+            if (!this._spyEliminatedIds.has(c.id) && !this._spyAutoEliminatedIds.has(c.id))
+            {
+                remainingCount += 1;
+            }
+        }
+        this.els.spyListingsCount.textContent = `${remainingCount} / ${candidates.length} left`;
+
+        for (const card of this.els.spyListingsGrid.querySelectorAll('[data-spy-listing-id]'))
+        {
+            const id = card.getAttribute('data-spy-listing-id');
+            const isAuto = this._spyAutoEliminatedIds.has(id);
+            const isManual = this._spyEliminatedIds.has(id);
+            const eliminated = isAuto || isManual;
+            card.classList.toggle('is-eliminated', eliminated);
+            card.classList.toggle('is-auto-eliminated', isAuto);
+
+            const btn = card.querySelector('[data-spy-elim-id]');
+            if (btn)
+            {
+                if (isAuto)
+                {
+                    btn.textContent = '✕';
+                    btn.disabled = true;
+                    btn.title = 'Automatically crossed out (confirmed fake)';
+                }
+                else
+                {
+                    btn.disabled = false;
+                    btn.textContent = isManual ? '↩' : '✕';
+                    btn.title = isManual ? 'Restore' : 'Cross out';
+                }
+            }
+        }
     }
 
     _renderSpyListingsGrid ()
     {
         const candidates = this._spyCandidates || [];
-        const q = this._spySearchQuery || '';
-        const remainingCount = candidates.filter((c) => !this._spyEliminatedIds.has(c.id)).length;
-        this.els.spyListingsCount.textContent = `${remainingCount} / ${candidates.length} left`;
-
-        const filtered = q
-            ? candidates.filter((c) => (
-                (c.headline && c.headline.toLowerCase().includes(q))
-                || (c.description && c.description.toLowerCase().includes(q))
-            ))
-            : candidates;
-
-        if (filtered.length === 0)
+        if (candidates.length === 0)
         {
-            this.els.spyListingsGrid.innerHTML = '<p class="tori-empty-players" style="grid-column: 1 / -1;">No matching listings</p>';
+            this.els.spyListingsGrid.innerHTML = '';
             return;
         }
 
-        this.els.spyListingsGrid.innerHTML = filtered.map((c) =>
+        this.els.spyListingsGrid.innerHTML = candidates.map((c) =>
         {
-            const eliminated = this._spyEliminatedIds.has(c.id);
+            const isAuto = this._spyAutoEliminatedIds.has(c.id);
+            const isManual = this._spyEliminatedIds.has(c.id);
+            const eliminated = isAuto || isManual;
             const imgHtml = c.image
-                ? `<img class="tori-spy-cand-img" src="${escapeHtml(c.image)}" alt="" loading="lazy" />`
+                ? `<img class="tori-spy-cand-img" src="${escapeHtml(c.image)}" alt="Possible listing" loading="lazy" />`
                 : '';
             return `
-                <div class="tori-spy-cand-card ${eliminated ? 'is-eliminated' : ''}" data-spy-listing-id="${escapeHtml(c.id)}" role="button" tabindex="0">
+                <div class="tori-spy-cand-card ${eliminated ? 'is-eliminated' : ''} ${isAuto ? 'is-auto-eliminated' : ''}" data-spy-listing-id="${escapeHtml(c.id)}" role="button" tabindex="0">
                     <button
                         type="button"
                         class="tori-spy-cand-elim-btn"
                         data-spy-elim-id="${escapeHtml(c.id)}"
-                        aria-label="${eliminated ? 'Restore listing' : 'Cross out listing'}"
-                        title="${eliminated ? 'Restore' : 'Cross out'}"
-                    >${eliminated ? '↩' : '✕'}</button>
+                        aria-label="${isAuto ? 'Auto crossed out decoy' : (isManual ? 'Restore listing' : 'Cross out listing')}"
+                        ${isAuto ? 'disabled' : ''}
+                    >${isAuto ? '✕' : (isManual ? '↩' : '✕')}</button>
                     <div class="tori-spy-cand-thumb">${imgHtml}</div>
-                    <div class="tori-spy-cand-title">${escapeHtml(c.headline)}</div>
+                    <span class="tori-spy-cand-cross-mark" aria-hidden="true">✕</span>
                 </div>
             `;
         }).join('');
+
+        this._syncSpyListingsElimClasses();
     }
 
     _openSpyGuessModal (listingId)
@@ -2130,15 +2362,22 @@ export class PlayerGameView
         {
             return;
         }
-        const eliminated = this._spyEliminatedIds.has(this._spyInspectingId);
-        this.els.spyGuessElimBtn.textContent = eliminated ? '↩ Restore' : '✕ Cross Out';
+        const isAuto = this._spyAutoEliminatedIds.has(this._spyInspectingId);
+        const isManual = this._spyEliminatedIds.has(this._spyInspectingId);
+
+        this.els.spyGuessElimBtn.disabled = isAuto;
+        this.els.spyGuessElimBtn.textContent = isAuto
+            ? '✕ Fake (Auto)'
+            : (isManual ? '↩ Restore' : '✕ Cross Out');
 
         const paused = Boolean(this._lastState?.paused);
-        this.els.spyGuessSubmitBtn.disabled = paused;
-        this.els.spyGuessSubmitBtn.classList.toggle('is-armed', this._spyGuessArmed);
-        this.els.spyGuessSubmitBtn.textContent = this._spyGuessArmed
-            ? '⚠ Tap Again to Confirm Guess'
-            : '🎯 Guess This Item';
+        this.els.spyGuessSubmitBtn.disabled = paused || isAuto;
+        this.els.spyGuessSubmitBtn.classList.toggle('is-armed', !isAuto && this._spyGuessArmed);
+        this.els.spyGuessSubmitBtn.textContent = isAuto
+            ? 'Confirmed Decoy'
+            : (this._spyGuessArmed
+                ? '⚠ Tap Again to Confirm Guess'
+                : '🎯 Guess This Item');
     }
 
     _renderVipPanels (state, { isGuessing, isCountdown, isResults, isGameOver, isTimedPhase })

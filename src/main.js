@@ -59,6 +59,11 @@ document.addEventListener('DOMContentLoaded', () =>
         playerGameView.showNotice(message);
     });
 
+    roomManager.on('emojiRain', (payload) =>
+    {
+        hostGameView.spawnFallingEmoji(payload?.emoji);
+    });
+
     roomManager.on('roomClosed', ({ reason }) =>
     {
         handleReturnHome(reason || 'The room was closed.');
