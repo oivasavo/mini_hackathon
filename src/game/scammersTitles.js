@@ -8,6 +8,11 @@ export const GAME_MODES = Object.freeze([
         id: 'scammers_titles',
         label: "Scammers' Titles",
         description: 'Guess the listing title from a photo, or fool everyone with a fake one'
+    },
+    {
+        id: 'spy_tori',
+        label: 'spyTori',
+        description: 'One player is the Spy and sees only the category. Find them before time runs out!'
     }
 ]);
 

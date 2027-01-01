@@ -11,8 +11,52 @@ const PHASE_LABELS = {
     part2: { step: 2, title: 'Image' },
     part3: { step: 3, title: 'Description' },
     write: { step: 1, title: 'Write a Title' },
-    vote: { step: 2, title: 'Pick the Real Title' }
+    vote: { step: 2, title: 'Pick the Real Title' },
+    spy_play: { step: 1, title: 'spyTori • Find the Spy' }
 };
+
+function formatTimerClock (sec)
+{
+    const safe = Math.max(0, Math.floor(Number(sec) || 0));
+    const mins = Math.floor(safe / 60);
+    const rem = safe % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function getSpyReasonText (outcome)
+{
+    if (!outcome) return '';
+    const spyName = outcome.spyPlayer?.name || 'The Spy';
+    const votedName = outcome.votedOutPlayer?.name || 'an innocent player';
+    switch (outcome.reason)
+    {
+        case 'spy_caught':
+            return `${spyName} was voted out and caught!`;
+        case 'wrong_vote':
+            return `${votedName} was voted out — wrong person!`;
+        case 'tie':
+        {
+            const tied = (outcome.tiedPlayers || []).map((p) => p.name).join(' & ');
+            return tied
+                ? `Vote tied (${tied}) — ${spyName} escaped!`
+                : `The vote ended in a tie — ${spyName} escaped!`;
+        }
+        case 'timeout':
+            return `Time ran out — ${spyName} escaped!`;
+        case 'spy_guessed':
+            return outcome.spyGuessedListing?.headline
+                ? `${spyName} correctly guessed “${outcome.spyGuessedListing.headline}”!`
+                : `${spyName} guessed the Tori listing!`;
+        case 'spy_wrong_guess':
+            return outcome.spyGuessedListing?.headline
+                ? `${spyName} guessed “${outcome.spyGuessedListing.headline}” — wrong listing!`
+                : `${spyName} guessed the wrong listing!`;
+        case 'no_votes':
+            return `No votes were cast — ${spyName} escaped!`;
+        default:
+            return '';
+    }
+}
 
 function escapeHtml (str)
 {
@@ -43,6 +87,7 @@ export class HostGameView
 
         this._lastSummaryRound = null;
         this._lastProgressKey = null;
+        this._lastSpyOutcomeKey = null;
         this._gameOverTab = 'standings'; // 'standings' | 'progress'
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
@@ -74,6 +119,7 @@ export class HostGameView
         this.els.qrModal.classList.add('is-hidden');
         this._lastSummaryRound = null;
         this._lastProgressKey = null;
+        this._lastSpyOutcomeKey = null;
         this._setGameOverTab('standings');
         this._lastHostPlayersKey = null;
         this._lastHostVoteChoicesKey = null;
@@ -114,7 +160,9 @@ export class HostGameView
         }
         this.els.roundBadge.textContent = state.phase === 'game_over'
             ? 'Final'
-            : `${state.currentRound}/${state.totalRounds}`;
+            : (state.gameMode === 'spy_tori'
+                ? 'spyTori'
+                : `${state.currentRound}/${state.totalRounds}`);
 
         const isGuessing = (
             state.phase === 'part1'
@@ -122,6 +170,7 @@ export class HostGameView
             || state.phase === 'part3'
             || state.phase === 'write'
             || state.phase === 'vote'
+            || state.phase === 'spy_play'
         );
         const isCountdown = state.phase === 'countdown';
         const isResults = state.phase === 'round_results';
@@ -142,6 +191,7 @@ export class HostGameView
         {
             this._lastSummaryRound = null;
             this._lastProgressKey = null;
+            this._lastSpyOutcomeKey = null;
             this._setGameOverTab('standings');
             this._renderTimedPhase(state);
         }
@@ -254,13 +304,28 @@ export class HostGameView
                                     <div class="tori-host-choices-head" data-el="hostVoteChoicesHead">Which title is real?</div>
                                     <div class="tori-host-choices-grid" data-el="hostVoteChoicesGrid"></div>
                                 </div>
+
+                                <!-- spyTori Host TV Board (only shows Category + Big Timer + Spy Guessed button) -->
+                                <div class="tori-spy-host-board is-hidden" data-el="hostSpyBoard">
+                                    <span class="tori-spy-host-kicker">Item Category</span>
+                                    <div class="tori-spy-host-category" data-el="hostSpyCategory">Category</div>
+                                    <div class="tori-spy-host-clock" data-el="hostSpyClock">5:00</div>
+                                    <p class="tori-spy-host-hint">
+                                        Everyone except the Spy sees the listing on their phone. Ask questions, spot the Spy, and lock in your votes!
+                                    </p>
+                                    <div class="tori-spy-host-actions">
+                                        <button type="button" class="tori-btn tori-btn--secondary tori-spy-guessed-btn" data-el="hostSpyGuessedBtn">
+                                            🕵️ Spy Guessed the Item
+                                        </button>
+                                    </div>
+                                </div>
                             </article>
                         </div>
                     </section>
 
                     <aside class="tori-panel tori-sidebar-panel">
                         <div class="tori-sidebar-head">
-                            <h2>Players</h2>
+                            <h2 data-el="sidebarTitle">Players</h2>
                             <span class="tori-player-count" data-el="guessedProgress">0 / 0</span>
                         </div>
                         <ul class="tori-rank-list" data-el="hostPlayerList"></ul>
@@ -300,9 +365,9 @@ export class HostGameView
 
                 <!-- FINAL GAME OVER STANDINGS (Scoreboard left + Best/Worst boxes right) -->
                 <div class="tori-gameover-layout is-hidden" data-el="gameOverStage">
-                    <div class="tori-gameover-grid">
+                    <div class="tori-gameover-grid" data-el="gameOverGrid">
                         <section class="tori-panel tori-gameover-card">
-                            <div class="tori-gameover-banner">
+                            <div class="tori-gameover-banner" data-el="gameOverBanner">
                                 <h1>Final Scoreboard</h1>
                                 <div class="tori-gameover-tabs" role="tablist" aria-label="Final scoreboard views">
                                     <button type="button" role="tab" class="tori-gameover-tab is-active" data-el="tabStandingsBtn" aria-selected="true">
@@ -320,6 +385,7 @@ export class HostGameView
                             <div class="tori-gameover-tab-panel is-hidden" data-el="progressTabPanel">
                                 <div class="tori-progress-chart-area" data-el="finalProgressChart"></div>
                             </div>
+                            <div class="tori-spy-outcome is-hidden" data-el="hostSpyOutcome"></div>
                             <div class="tori-gameover-actions">
                                 <button type="button" class="tori-btn tori-btn--primary" data-el="playAgainBtn">
                                     Play Again
@@ -418,6 +484,12 @@ export class HostGameView
             hostVoteChoicesHead: q('[data-el="hostVoteChoicesHead"]'),
             hostVoteChoicesGrid: q('[data-el="hostVoteChoicesGrid"]'),
 
+            hostSpyBoard: q('[data-el="hostSpyBoard"]'),
+            hostSpyCategory: q('[data-el="hostSpyCategory"]'),
+            hostSpyClock: q('[data-el="hostSpyClock"]'),
+            hostSpyGuessedBtn: q('[data-el="hostSpyGuessedBtn"]'),
+
+            sidebarTitle: q('[data-el="sidebarTitle"]'),
             guessedProgress: q('[data-el="guessedProgress"]'),
             hostPlayerList: q('[data-el="hostPlayerList"]'),
             hostEmptyPlayers: q('[data-el="hostEmptyPlayers"]'),
@@ -434,10 +506,13 @@ export class HostGameView
             nextRoundBtn: q('[data-el="nextRoundBtn"]'),
 
             gameOverStage: q('[data-el="gameOverStage"]'),
+            gameOverGrid: q('[data-el="gameOverGrid"]'),
+            gameOverBanner: q('[data-el="gameOverBanner"]'),
             tabStandingsBtn: q('[data-el="tabStandingsBtn"]'),
             tabProgressBtn: q('[data-el="tabProgressBtn"]'),
             standingsTabPanel: q('[data-el="standingsTabPanel"]'),
             progressTabPanel: q('[data-el="progressTabPanel"]'),
+            hostSpyOutcome: q('[data-el="hostSpyOutcome"]'),
             finalProgressChart: q('[data-el="finalProgressChart"]'),
             finalPodium: q('[data-el="finalPodium"]'),
             finalHighlights: q('[data-el="finalHighlights"]'),
@@ -492,6 +567,7 @@ export class HostGameView
         });
         this.els.pauseBtn.addEventListener('click', () => this.roomManager.togglePause());
         this.els.skipPhaseBtn.addEventListener('click', () => this.roomManager.skipCurrentPhase());
+        this.els.hostSpyGuessedBtn.addEventListener('click', () => this.roomManager.declareSpyGuessed());
         this.els.nextRoundBtn.addEventListener('click', () => this.roomManager.nextRound());
         this.els.tabStandingsBtn.addEventListener('click', () => this._setGameOverTab('standings'));
         this.els.tabProgressBtn.addEventListener('click', () => this._setGameOverTab('progress'));
@@ -637,6 +713,7 @@ export class HostGameView
             || state.phase === 'part3'
             || state.phase === 'write'
             || state.phase === 'vote'
+            || state.phase === 'spy_play'
         );
         if (isGuessing)
         {
@@ -657,7 +734,7 @@ export class HostGameView
                 this._lastTickSec = sec;
             }
         }
-        else if (state.phase === 'countdown' && (state.nextPhase === 'part1' || state.nextPhase === 'write') && !state.paused)
+        else if (state.phase === 'countdown' && (state.nextPhase === 'part1' || state.nextPhase === 'write' || state.nextPhase === 'spy_play') && !state.paused)
         {
             const sec = state.timeRemainingSec ?? 0;
             if (sec !== this._lastTickSec && sec > 0)
@@ -723,6 +800,7 @@ export class HostGameView
         this.els.pausedBanner.classList.toggle('is-hidden', !state.paused);
 
         const isScammers = state.gameMode === 'scammers_titles';
+        const isSpyTori = state.gameMode === 'spy_tori';
         const isFunniest = isScammers && state.scammersTask === 'funniest';
         const animPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
         const isNewVisualPhase = this._lastAnimatedPhaseKey !== animPhaseKey;
@@ -739,7 +817,15 @@ export class HostGameView
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.activeListingWrap.classList.add('is-hidden');
 
-            if (state.nextPhase === 'part1' || state.nextPhase === 'write')
+            if (state.nextPhase === 'spy_play')
+            {
+                this.els.countdownRound.textContent = 'spyTori';
+                this.els.countdownRound.classList.remove('is-hidden');
+                this.els.countdownLabel.textContent = 'Find the Spy!';
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
+                this.els.countdownNum.classList.add('is-hidden');
+            }
+            else if (state.nextPhase === 'part1' || state.nextPhase === 'write')
             {
                 // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
@@ -778,7 +864,13 @@ export class HostGameView
             }
 
             const meta = PHASE_LABELS[state.phase] || PHASE_LABELS.part1;
-            if (isFunniest)
+            if (isSpyTori)
+            {
+                this.els.phaseTitle.textContent = 'spyTori • Find the Spy';
+                this.els.maxPointsText.textContent = '1 Spy Among Players';
+                this.els.skipPhaseBtn.textContent = 'Tally Votes →';
+            }
+            else if (isFunniest)
             {
                 this.els.phaseTitle.textContent = state.phase === 'write'
                     ? 'Write the Funniest Title'
@@ -787,6 +879,7 @@ export class HostGameView
                 this.els.maxPointsText.textContent = maxRankedPts > 0
                     ? `Best +${maxRankedPts} pts → Worst 0`
                     : 'Rank Best → Worst';
+                this.els.skipPhaseBtn.textContent = 'Skip →';
             }
             else if (isScammers)
             {
@@ -794,21 +887,24 @@ export class HostGameView
                 this.els.maxPointsText.textContent = state.phase === 'write'
                     ? `+${SCAMMERS_POINTS.exactGuess} exact • +${SCAMMERS_POINTS.fooledPlayer}/bluff`
                     : `+${SCAMMERS_POINTS.correctVote} real • +${SCAMMERS_POINTS.fooledPlayer}/bluff`;
+                this.els.skipPhaseBtn.textContent = 'Skip →';
             }
             else
             {
                 this.els.phaseTitle.textContent = meta.title;
                 const baseMax = PART_MAX_POINTS[state.phase] || PART_MAX_POINTS.part1;
                 this.els.maxPointsText.textContent = `Max ${baseMax} pts`;
+                this.els.skipPhaseBtn.textContent = 'Skip →';
             }
 
             const sec = Math.max(0, state.timeRemainingSec ?? 0);
-            this.els.timerValue.textContent = `${sec}s`;
-            this.els.timerValue.classList.toggle('is-urgent', sec <= 5 && !state.paused);
+            const clockStr = formatTimerClock(sec);
+            this.els.timerValue.textContent = isSpyTori ? clockStr : `${sec}s`;
+            this.els.timerValue.classList.toggle('is-urgent', sec <= (isSpyTori ? 15 : 5) && !state.paused);
 
             this._startSmoothTimer(state.timeRemainingMs, state.phaseDurationMs, state.paused);
 
-            this.els.phaseStepsWrap.classList.toggle('is-hidden', isScammers);
+            this.els.phaseStepsWrap.classList.toggle('is-hidden', isScammers || isSpyTori);
             this.els.scammersStepsWrap.classList.toggle('is-hidden', !isScammers);
 
             if (isScammers)
@@ -832,7 +928,7 @@ export class HostGameView
                     stepEl.classList.toggle('is-done', stepNum < meta.step);
                 }
             }
-            else
+            else if (!isSpyTori)
             {
                 for (const stepEl of this.els.phaseSteps)
                 {
@@ -843,73 +939,91 @@ export class HostGameView
             }
 
             const listing = state.listing || {};
-            if (isScammers && listing.category)
-            {
-                this.els.listingCategory.textContent = listing.category;
-                this.els.listingCategoryWrap.classList.remove('is-hidden');
-            }
-            else
+            this.els.hostSpyBoard.classList.toggle('is-hidden', !isSpyTori);
+            if (isSpyTori)
             {
                 this.els.listingCategoryWrap.classList.add('is-hidden');
-            }
-
-            if (listing.headline)
-            {
-                this.els.listingHeadline.textContent = listing.headline;
-                this.els.listingHeadline.classList.remove('is-hidden');
-            }
-            else
-            {
                 this.els.listingHeadline.classList.add('is-hidden');
-            }
-
-            setListingImage(this.els.listingImage, this.els.listingImageWrap, listing.image);
-
-            if (listing.description)
-            {
-                this.els.listingDescription.textContent = listing.description;
-                this.els.listingDescWrap.classList.remove('is-hidden');
-            }
-            else
-            {
+                setListingImage(this.els.listingImage, this.els.listingImageWrap, null);
                 this.els.listingDescWrap.classList.add('is-hidden');
-            }
-
-            const voteChoices = (state.phase === 'vote' && Array.isArray(state.voteChoices)) ? state.voteChoices : null;
-            if (voteChoices && voteChoices.length > 0)
-            {
-                this.els.hostVoteChoicesHead.textContent = isFunniest
-                    ? 'Rank from best to worst on your phone!'
-                    : 'Which title is real?';
-                this.els.hostVoteChoicesWrap.classList.remove('is-hidden');
-                const choicesKey = voteChoices.map((c) => `${c.id}:${c.text}`).join('|');
-                if (this._lastHostVoteChoicesKey !== choicesKey)
-                {
-                    this._lastHostVoteChoicesKey = choicesKey;
-                    this.els.hostVoteChoicesGrid.innerHTML = voteChoices.map((c, idx) => `
-                        <div class="tori-host-choice-card tori-anim-card-in" style="--stagger-i: ${idx};">
-                            <span class="tori-host-choice-num">${idx + 1}</span>
-                            <span class="tori-host-choice-text">${escapeHtml(c.text)}</span>
-                        </div>
-                    `).join('');
-                }
-            }
-            else
-            {
                 this.els.hostVoteChoicesWrap.classList.add('is-hidden');
                 this._lastHostVoteChoicesKey = null;
+
+                this.els.hostSpyCategory.textContent = listing.category || 'Unknown Category';
+                this.els.hostSpyClock.textContent = clockStr;
+                this.els.hostSpyClock.classList.toggle('is-urgent', sec <= 15 && !state.paused);
+            }
+            else
+            {
+                if (isScammers && listing.category)
+                {
+                    this.els.listingCategory.textContent = listing.category;
+                    this.els.listingCategoryWrap.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.listingCategoryWrap.classList.add('is-hidden');
+                }
+
+                if (listing.headline)
+                {
+                    this.els.listingHeadline.textContent = listing.headline;
+                    this.els.listingHeadline.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.listingHeadline.classList.add('is-hidden');
+                }
+
+                setListingImage(this.els.listingImage, this.els.listingImageWrap, listing.image);
+
+                if (listing.description)
+                {
+                    this.els.listingDescription.textContent = listing.description;
+                    this.els.listingDescWrap.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.listingDescWrap.classList.add('is-hidden');
+                }
+
+                const voteChoices = (state.phase === 'vote' && Array.isArray(state.voteChoices)) ? state.voteChoices : null;
+                if (voteChoices && voteChoices.length > 0)
+                {
+                    this.els.hostVoteChoicesHead.textContent = isFunniest
+                        ? 'Rank from best to worst on your phone!'
+                        : 'Which title is real?';
+                    this.els.hostVoteChoicesWrap.classList.remove('is-hidden');
+                    const choicesKey = voteChoices.map((c) => `${c.id}:${c.text}`).join('|');
+                    if (this._lastHostVoteChoicesKey !== choicesKey)
+                    {
+                        this._lastHostVoteChoicesKey = choicesKey;
+                        this.els.hostVoteChoicesGrid.innerHTML = voteChoices.map((c, idx) => `
+                            <div class="tori-host-choice-card tori-anim-card-in" style="--stagger-i: ${idx};">
+                                <span class="tori-host-choice-num">${idx + 1}</span>
+                                <span class="tori-host-choice-text">${escapeHtml(c.text)}</span>
+                            </div>
+                        `).join('');
+                    }
+                }
+                else
+                {
+                    this.els.hostVoteChoicesWrap.classList.add('is-hidden');
+                    this._lastHostVoteChoicesKey = null;
+                }
             }
         }
 
         // Players & live guessed status (only re-render DOM when list state changes so Quiplash animations never stutter)
         const players = state.players || [];
-        const denom = state.phase === 'vote'
+        const denom = (state.phase === 'vote' || state.phase === 'spy_play')
             ? (state.eligibleCount ?? state.connectedCount ?? 0)
             : (state.connectedCount || 0);
+        this.els.sidebarTitle.textContent = isSpyTori ? 'Votes Locked' : 'Players';
         this.els.guessedProgress.textContent = `${state.guessedCount || 0} / ${denom}`;
         this.els.hostEmptyPlayers.classList.toggle('is-hidden', players.length > 0);
 
-        const listKey = `${state.phase}|` + players
+        const listKey = `${state.gameMode}|${state.phase}|` + players
             .map((p) => `${p.id}|${p.rank}|${p.name}|${p.characterId}|${p.totalPoints}|${p.hasGuessed}|${p.isExactPart1}|${p.isHostPlayer}|${p.connected}`)
             .join(';');
 
@@ -949,12 +1063,26 @@ export class HostGameView
                 else if (p.hasGuessed)
                 {
                     statusClass = 'tori-guess-pill tori-guess-pill--done';
-                    statusText = '✓';
+                    statusText = isSpyTori ? '✓ Voted' : '✓';
                     mood = 'happy';
                 }
 
                 const avatarHtml = renderQuiplashAvatarHtml(p.characterId, { mood, size: 'sm' });
                 const hitClass = newlyGuessed.has(p.id) ? 'tori-anim-check-hit' : '';
+
+                if (isSpyTori)
+                {
+                    return `
+                        <li class="tori-rank-item ${p.hasGuessed ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''} ${hitClass}">
+                            ${avatarHtml}
+                            <div class="tori-rank-info">
+                                <span class="tori-rank-name">${p.isHostPlayer ? '👑 ' : ''}${escapeHtml(p.name)}</span>
+                                <span class="tori-rank-pts">${p.hasGuessed ? 'Vote locked' : 'Deciding...'}</span>
+                            </div>
+                            <span class="${statusClass}">${statusText}</span>
+                        </li>
+                    `;
+                }
 
                 return `
                     <li class="tori-rank-item ${p.hasGuessed || isExactSitOut ? 'is-guessed' : ''} ${!p.connected ? 'is-offline' : ''} ${hitClass}">
@@ -1211,6 +1339,31 @@ export class HostGameView
 
     _renderGameOver (state)
     {
+        const isSpyTori = state.gameMode === 'spy_tori';
+        this.els.gameOverBanner.classList.toggle('is-hidden', isSpyTori);
+        this.els.hostSpyOutcome.classList.toggle('is-hidden', !isSpyTori);
+        this.els.gameOverGrid.classList.toggle('tori-gameover-grid--single', isSpyTori);
+
+        if (isSpyTori)
+        {
+            this.els.standingsTabPanel.classList.add('is-hidden');
+            this.els.progressTabPanel.classList.add('is-hidden');
+            this.els.finalHighlights.classList.add('is-hidden');
+            this.els.finalHighlights.innerHTML = '';
+
+            this._renderHostSpyOutcome(state.spyOutcome);
+
+            const avail = state.availableListingCount ?? 0;
+            this.els.playAgainBtn.disabled = avail === 0;
+            this.els.playAgainBtn.textContent = avail === 0 ? 'No Unused Listings Left' : 'Play Again';
+            return;
+        }
+
+        // Ensure standard scoreboard panels respect active tab
+        const showProgress = this._gameOverTab === 'progress';
+        this.els.standingsTabPanel.classList.toggle('is-hidden', showProgress);
+        this.els.progressTabPanel.classList.toggle('is-hidden', !showProgress);
+
         const players = state.players || [];
 
         const progress = state.pointProgress || null;
@@ -1443,5 +1596,108 @@ export class HostGameView
                 </table>
             `
             : '';
+    }
+
+    _renderHostSpyOutcome (outcome)
+    {
+        if (!outcome)
+        {
+            this.els.hostSpyOutcome.innerHTML = '';
+            return;
+        }
+
+        const key = `${outcome.winner}|${outcome.reason}|${outcome.spyPlayer?.id || ''}|${outcome.votedOutPlayer?.id || ''}|${outcome.spyGuessedListing?.id || ''}|${(outcome.votes || []).length}`;
+        if (this._lastSpyOutcomeKey === key)
+        {
+            return;
+        }
+        this._lastSpyOutcomeKey = key;
+
+        const playersWon = outcome.winner === 'players';
+        const bannerTitle = playersWon ? '🎉 Players Win!' : '🕵️ The Spy Wins!';
+        const reasonText = getSpyReasonText(outcome);
+
+        const spy = outcome.spyPlayer;
+        const spyMood = playersWon ? 'sad' : 'happy';
+        const spyAvatarHtml = spy
+            ? renderQuiplashAvatarHtml(spy.characterId, { mood: spyMood, size: 'xl', popIn: true })
+            : '';
+
+        const wrongVotedHtml = (outcome.reason === 'wrong_vote' && outcome.votedOutPlayer)
+            ? `
+                <div class="tori-spy-wrong-pill">
+                    <span>Voted out (Innocent):</span>
+                    ${renderQuiplashAvatarHtml(outcome.votedOutPlayer.characterId, { mood: 'sad', size: 'xs' })}
+                    <strong>${escapeHtml(outcome.votedOutPlayer.name)}</strong>
+                </div>
+            `
+            : ((outcome.reason === 'spy_wrong_guess' && outcome.spyGuessedListing)
+                ? `
+                    <div class="tori-spy-wrong-pill">
+                        <span>Spy guessed wrongly:</span>
+                        <strong>“${escapeHtml(outcome.spyGuessedListing.headline)}”</strong>
+                    </div>
+                `
+                : '');
+
+        const voteCounts = (outcome.voteCounts || []).filter((entry) => entry.count > 0);
+        const votesHtml = voteCounts.length > 0
+            ? voteCounts.map((entry) => `
+                <div class="tori-spy-tally-row ${entry.isSpy ? 'is-spy' : ''}">
+                    <div class="tori-spy-tally-target">
+                        ${renderQuiplashAvatarHtml(entry.characterId, { mood: entry.isSpy ? spyMood : 'idle', size: 'xs' })}
+                        <strong>${escapeHtml(entry.name)}</strong>
+                        ${entry.isSpy ? '<span class="tori-spy-mini-badge">SPY</span>' : ''}
+                        <span class="tori-spy-tally-count">${entry.count} ${entry.count === 1 ? 'vote' : 'votes'}</span>
+                    </div>
+                    <div class="tori-spy-tally-voters">
+                        ${entry.voters.map((v) => `<span class="tori-spy-voter-chip">${escapeHtml(v.name)}</span>`).join('')}
+                    </div>
+                </div>
+            `).join('')
+            : '<p class="tori-empty-players" style="padding: 8px 0;">No votes were cast</p>';
+
+        const listing = outcome.listing || {};
+        const imgHtml = listing.image
+            ? `<img class="tori-spy-reveal-img" src="${escapeHtml(listing.image)}" alt="Secret listing photo" />`
+            : '';
+        const priceHtml = listing.price != null
+            ? `<span class="tori-spy-reveal-price">${listing.price} €</span>`
+            : '';
+        const descHtml = listing.description
+            ? `<p class="tori-spy-reveal-desc">${escapeHtml(listing.description)}</p>`
+            : '';
+
+        this.els.hostSpyOutcome.innerHTML = `
+            <div class="tori-spy-outcome-banner ${playersWon ? 'is-players-win' : 'is-spy-win'} tori-anim-slam">
+                <h1>${bannerTitle}</h1>
+                <p>${escapeHtml(reasonText)}</p>
+            </div>
+            <div class="tori-spy-outcome-grid">
+                <div class="tori-spy-outcome-col">
+                    <div class="tori-spy-reveal-box">
+                        <span class="tori-spy-box-kicker">The Spy Was</span>
+                        <div class="tori-spy-hero">
+                            ${spyAvatarHtml}
+                            <div class="tori-spy-hero-name">${escapeHtml(spy ? spy.name : 'Unknown')}</div>
+                        </div>
+                        ${wrongVotedHtml}
+                    </div>
+                    <div class="tori-spy-votes-box">
+                        <span class="tori-spy-box-kicker">Votes</span>
+                        <div class="tori-spy-tally-list">${votesHtml}</div>
+                    </div>
+                </div>
+                <div class="tori-spy-listing-box">
+                    <div class="tori-spy-listing-box-head">
+                        <span class="tori-cat-tag">${escapeHtml(listing.category || 'Tori Listing')}</span>
+                        ${priceHtml}
+                    </div>
+                    <h2 class="tori-spy-reveal-headline">${escapeHtml(listing.headline || '')}</h2>
+                    ${imgHtml}
+                    ${descHtml}
+                </div>
+            </div>
+        `;
     }
 }

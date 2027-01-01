@@ -11,8 +11,52 @@ const PLAYER_PHASE_TITLES = {
     part2: 'Image',
     part3: 'Description',
     write: 'Write a Title',
-    vote: 'Pick the Real Title'
+    vote: 'Pick the Real Title',
+    spy_play: 'Find the Spy'
 };
+
+function formatTimerClock (sec)
+{
+    const safe = Math.max(0, Math.floor(Number(sec) || 0));
+    const mins = Math.floor(safe / 60);
+    const rem = safe % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function getSpyReasonText (outcome)
+{
+    if (!outcome) return '';
+    const spyName = outcome.spyPlayer?.name || 'The Spy';
+    const votedName = outcome.votedOutPlayer?.name || 'an innocent player';
+    switch (outcome.reason)
+    {
+        case 'spy_caught':
+            return `${spyName} was voted out and caught!`;
+        case 'wrong_vote':
+            return `${votedName} was voted out — wrong person!`;
+        case 'tie':
+        {
+            const tied = (outcome.tiedPlayers || []).map((p) => p.name).join(' & ');
+            return tied
+                ? `Vote tied (${tied}) — ${spyName} escaped!`
+                : `The vote ended in a tie — ${spyName} escaped!`;
+        }
+        case 'timeout':
+            return `Time ran out — ${spyName} escaped!`;
+        case 'spy_guessed':
+            return outcome.spyGuessedListing?.headline
+                ? `${spyName} correctly guessed “${outcome.spyGuessedListing.headline}”!`
+                : `${spyName} guessed the Tori listing!`;
+        case 'spy_wrong_guess':
+            return outcome.spyGuessedListing?.headline
+                ? `${spyName} guessed “${outcome.spyGuessedListing.headline}” — wrong listing!`
+                : `${spyName} guessed the wrong listing!`;
+        case 'no_votes':
+            return `No votes were cast — ${spyName} escaped!`;
+        default:
+            return '';
+    }
+}
 
 function escapeHtml (str)
 {
@@ -48,6 +92,16 @@ export class PlayerGameView
         this._lastResultsAnimKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
+        this._lastSpyVoteRenderKey = null;
+        this._selectedSpyTargetId = null;
+        this._spySecretHidden = false;
+        this._lastSpyListingsKey = null;
+        this._spyCandidates = [];
+        this._spyEliminatedIds = new Set();
+        this._spySearchQuery = '';
+        this._spyInspectingId = null;
+        this._spyGuessArmed = false;
+        this._lastPlayerSpyOutcomeKey = null;
         this._rankedVoteOrder = [];
         this._rankedChoicesSignature = null;
         this._isFunniestVote = false;
@@ -75,7 +129,9 @@ export class PlayerGameView
     {
         this.root.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-vote-phase');
+        this.els.guessingBody.classList.remove('is-spy-phase');
         this.els.safetyQuipModal.classList.add('is-hidden');
+        this.els.spyGuessModal.classList.add('is-hidden');
         this._lastPhaseKey = null;
         this._lastSoundPhaseKey = null;
         this._lastAnimatedPhaseKey = null;
@@ -83,6 +139,16 @@ export class PlayerGameView
         this._lastResultsAnimKey = null;
         this._lastVoteRenderKey = null;
         this._selectedVoteChoiceId = null;
+        this._lastSpyVoteRenderKey = null;
+        this._selectedSpyTargetId = null;
+        this._spySecretHidden = false;
+        this._lastSpyListingsKey = null;
+        this._spyCandidates = [];
+        this._spyEliminatedIds.clear();
+        this._spySearchQuery = '';
+        this._spyInspectingId = null;
+        this._spyGuessArmed = false;
+        this._lastPlayerSpyOutcomeKey = null;
         this._rankedVoteOrder = [];
         this._rankedChoicesSignature = null;
         this._vipTab = 'game';
@@ -126,7 +192,9 @@ export class PlayerGameView
         }
 
         this.els.playerName.textContent = isPlayerHost ? `👑 ${me.name}` : me.name;
-        this.els.playerPoints.textContent = `${me.totalPoints} pts`;
+        this.els.playerPoints.textContent = state.gameMode === 'spy_tori'
+            ? 'spyTori'
+            : `${me.totalPoints} pts`;
         this.els.muteBtn.textContent = soundFX.isMuted() ? '🔇' : '🔊';
 
         const soundPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
@@ -136,6 +204,10 @@ export class PlayerGameView
             if (state.phase !== 'write')
             {
                 this.els.safetyQuipModal.classList.add('is-hidden');
+            }
+            if (state.phase !== 'spy_play')
+            {
+                this._closeSpyGuessModal();
             }
             if (state.phase === 'countdown')
             {
@@ -153,6 +225,7 @@ export class PlayerGameView
             || state.phase === 'part3'
             || state.phase === 'write'
             || state.phase === 'vote'
+            || state.phase === 'spy_play'
         );
         const isCountdown = state.phase === 'countdown';
         const isResults = state.phase === 'round_results';
@@ -197,7 +270,14 @@ export class PlayerGameView
         }
         else if (isGameOver)
         {
-            myMood = me.totalPoints > 0 ? 'happy' : 'idle';
+            if (state.gameMode === 'spy_tori' && me.lastRoundResult)
+            {
+                myMood = me.lastRoundResult.won ? 'happy' : 'sad';
+            }
+            else
+            {
+                myMood = me.totalPoints > 0 ? 'happy' : 'idle';
+            }
         }
         this._syncPlayerCharacter(me.characterId, myMood);
 
@@ -281,6 +361,9 @@ export class PlayerGameView
                             <button type="button" class="tori-btn tori-btn--secondary" data-el="vipSkipBtn">
                                 Skip Phase →
                             </button>
+                            <button type="button" class="tori-btn tori-btn--secondary tori-spy-guessed-btn is-hidden" data-el="vipSpyGuessedBtn">
+                                🕵️ Spy Guessed the Item
+                            </button>
                             <button type="button" class="tori-btn tori-btn--primary is-hidden" data-el="vipNextRoundBtn">
                                 Next Round →
                             </button>
@@ -336,14 +419,77 @@ export class PlayerGameView
                                 <div class="tori-timer-fill" data-el="timerFill"></div>
                             </div>
 
+                            <!-- spyTori Privacy Toggle & Role Banner -->
+                            <div class="tori-spy-secret-bar is-hidden" data-el="spySecretBar">
+                                <span class="tori-spy-role-pill" data-el="spyRolePill">🔍 Secret Item</span>
+                                <button type="button" class="tori-spy-hide-btn" data-el="spyToggleHideBtn">
+                                    🙈 Hide
+                                </button>
+                            </div>
+
+                            <div class="tori-spy-hidden-shield is-hidden" data-el="spyHiddenShield">
+                                <span>🔒 Screen hidden from peeks</span>
+                                <button type="button" class="tori-btn tori-btn--secondary tori-spy-unhide-btn" data-el="spyUnhideBtn">
+                                    👁 Show Secret
+                                </button>
+                            </div>
+
+                            <div class="tori-spy-card is-hidden" data-el="spyRoleCard">
+                                <div class="tori-spy-card-badge">🕵️ YOU ARE THE SPY</div>
+                                <div class="tori-spy-card-cat-wrap">
+                                    <span class="tori-spy-card-cat-label">Category:</span>
+                                    <span class="tori-cat-tag" data-el="spyCardCategory">Category</span>
+                                </div>
+                                <p class="tori-spy-card-tip">
+                                    1 of the 30 listings below is the secret item. Tap any card to inspect its bio, cross off decoys, or guess it — a wrong guess loses!
+                                </p>
+                            </div>
+
+                            <!-- spyTori 30-Listing Reference & Guess Browser (Spy only) -->
+                            <div class="tori-spy-listings-stage is-hidden" data-el="spyListingsStage">
+                                <div class="tori-spy-listings-head">
+                                    <span class="tori-spy-vote-title">Possible Listings</span>
+                                    <span class="tori-player-count" data-el="spyListingsCount">30 left</span>
+                                </div>
+                                <input
+                                    type="search"
+                                    class="tori-input tori-spy-search-input"
+                                    placeholder="Filter listings by title or bio..."
+                                    autocomplete="off"
+                                    data-el="spyListingsFilter"
+                                />
+                                <div class="tori-spy-listings-grid" data-el="spyListingsGrid"></div>
+                            </div>
+
                             <!-- Compact Listing Clue -->
-                            <div class="tori-player-clue">
+                            <div class="tori-player-clue" data-el="playerClueBox">
                                 <div class="tori-player-clue-meta is-hidden" data-el="clueCategoryWrap">
                                     <span class="tori-cat-tag" data-el="clueCategory">Category</span>
                                 </div>
                                 <div class="tori-player-clue-headline" data-el="clueHeadline">Headline</div>
                                 <img class="tori-player-clue-img is-hidden" alt="Listing photo" data-el="clueImage" />
                                 <p class="tori-player-clue-desc is-hidden" data-el="clueDescription"></p>
+                            </div>
+
+                            <!-- spyTori Live Voting Panel -->
+                            <div class="tori-spy-vote-stage is-hidden" data-el="spyVoteStage">
+                                <div class="tori-spy-vote-head">
+                                    <span class="tori-spy-vote-title">Vote Out the Spy</span>
+                                    <span class="tori-player-count" data-el="spyVoteProgress">0 / 0</span>
+                                </div>
+                                <div class="tori-spy-vote-list" data-el="spyVoteList"></div>
+                                <button type="button" class="tori-btn tori-btn--primary tori-btn--launch" data-el="spyLockVoteBtn" disabled>
+                                    Lock In Vote
+                                </button>
+                                <div class="tori-spy-locked-wrap is-hidden" data-el="spyLockedWrap">
+                                    <div class="tori-saved-box">
+                                        <span class="tori-saved-check">✓</span>
+                                        <div data-el="spyLockedText">Vote locked in!</div>
+                                    </div>
+                                    <button type="button" class="tori-btn tori-btn--ghost tori-spy-unlock-btn" data-el="spyUnlockVoteBtn">
+                                        Change Vote
+                                    </button>
+                                </div>
                             </div>
 
                             <!-- Saved Guess Confirmation -->
@@ -458,19 +604,21 @@ export class PlayerGameView
 
                     <!-- PERSONAL GAME OVER (Own score & guesses ONLY) -->
                     <div class="tori-player-section is-hidden" data-el="gameOverView">
-                        <div class="tori-personal-reveal">
+                        <div class="tori-personal-reveal" data-el="standardGameOverHeader">
                             <div class="tori-personal-avatar">
                                 <span class="qp-char qp-char--xl qp-mood-happy" data-el="gameOverChar" style="--qp-row: 0;" aria-hidden="true">
                                     <span class="qp-sprite" style="background-image: url('${QUIPLASH_SPRITESHEET}');"></span>
                                 </span>
                             </div>
-                            <span class="tori-personal-kicker">Final</span>
+                            <span class="tori-personal-kicker" data-el="finalKicker">Final</span>
                             <div class="tori-personal-points-earned" data-el="finalMyPoints">0 pts</div>
                         </div>
 
-                        <div class="tori-own-guesses-card">
+                        <div class="tori-own-guesses-card" data-el="myHistoryCard">
                             <div class="tori-history-list" data-el="myHistoryList"></div>
                         </div>
+
+                        <div class="tori-player-spy-outcome is-hidden" data-el="playerSpyOutcome"></div>
 
                         <div class="tori-waiting-banner">
                             <span class="tori-pulse-dot" aria-hidden="true"></span>
@@ -491,6 +639,27 @@ export class PlayerGameView
                         </button>
                         <button type="button" class="tori-btn tori-btn--safety" data-el="confirmSafetyQuipBtn">
                             ⚡ Lock In
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- spyTori Listing Inspect & Guess Modal (Spy only) -->
+            <div class="tori-confirm-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="toripeli-spy-guess-title" data-el="spyGuessModal">
+                <div class="tori-confirm-dialog tori-spy-guess-dialog">
+                    <div class="tori-spy-guess-modal-top">
+                        <span class="tori-cat-tag" data-el="spyGuessModalCat">Category</span>
+                        <button type="button" class="tori-spy-modal-close" data-el="spyGuessModalCloseBtn" aria-label="Close">✕</button>
+                    </div>
+                    <h2 id="toripeli-spy-guess-title" class="tori-spy-guess-modal-title" data-el="spyGuessModalTitle">Listing</h2>
+                    <img class="tori-spy-guess-modal-img is-hidden" alt="Listing photo" data-el="spyGuessModalImg" />
+                    <p class="tori-spy-guess-modal-desc" data-el="spyGuessModalDesc"></p>
+                    <div class="tori-spy-guess-modal-actions">
+                        <button type="button" class="tori-btn tori-btn--ghost" data-el="spyGuessElimBtn">
+                            ✕ Cross Out
+                        </button>
+                        <button type="button" class="tori-btn tori-btn--primary" data-el="spyGuessSubmitBtn">
+                            🎯 Guess This Item
                         </button>
                     </div>
                 </div>
@@ -522,6 +691,7 @@ export class PlayerGameView
             vipPhasePill: q('[data-el="vipPhasePill"]'),
             vipPauseBtn: q('[data-el="vipPauseBtn"]'),
             vipSkipBtn: q('[data-el="vipSkipBtn"]'),
+            vipSpyGuessedBtn: q('[data-el="vipSpyGuessedBtn"]'),
             vipNextRoundBtn: q('[data-el="vipNextRoundBtn"]'),
             vipPlayAgainBtn: q('[data-el="vipPlayAgainBtn"]'),
             vipQrToggleBtn: q('[data-el="vipQrToggleBtn"]'),
@@ -547,6 +717,34 @@ export class PlayerGameView
             maxPointsText: q('[data-el="maxPointsText"]'),
             timerValue: q('[data-el="timerValue"]'),
             timerFill: q('[data-el="timerFill"]'),
+
+            spySecretBar: q('[data-el="spySecretBar"]'),
+            spyRolePill: q('[data-el="spyRolePill"]'),
+            spyToggleHideBtn: q('[data-el="spyToggleHideBtn"]'),
+            spyHiddenShield: q('[data-el="spyHiddenShield"]'),
+            spyUnhideBtn: q('[data-el="spyUnhideBtn"]'),
+            spyRoleCard: q('[data-el="spyRoleCard"]'),
+            spyCardCategory: q('[data-el="spyCardCategory"]'),
+            spyListingsStage: q('[data-el="spyListingsStage"]'),
+            spyListingsCount: q('[data-el="spyListingsCount"]'),
+            spyListingsFilter: q('[data-el="spyListingsFilter"]'),
+            spyListingsGrid: q('[data-el="spyListingsGrid"]'),
+            spyGuessModal: q('[data-el="spyGuessModal"]'),
+            spyGuessModalCat: q('[data-el="spyGuessModalCat"]'),
+            spyGuessModalCloseBtn: q('[data-el="spyGuessModalCloseBtn"]'),
+            spyGuessModalTitle: q('[data-el="spyGuessModalTitle"]'),
+            spyGuessModalImg: q('[data-el="spyGuessModalImg"]'),
+            spyGuessModalDesc: q('[data-el="spyGuessModalDesc"]'),
+            spyGuessElimBtn: q('[data-el="spyGuessElimBtn"]'),
+            spyGuessSubmitBtn: q('[data-el="spyGuessSubmitBtn"]'),
+            playerClueBox: q('[data-el="playerClueBox"]'),
+            spyVoteStage: q('[data-el="spyVoteStage"]'),
+            spyVoteProgress: q('[data-el="spyVoteProgress"]'),
+            spyVoteList: q('[data-el="spyVoteList"]'),
+            spyLockVoteBtn: q('[data-el="spyLockVoteBtn"]'),
+            spyLockedWrap: q('[data-el="spyLockedWrap"]'),
+            spyLockedText: q('[data-el="spyLockedText"]'),
+            spyUnlockVoteBtn: q('[data-el="spyUnlockVoteBtn"]'),
 
             clueCategoryWrap: q('[data-el="clueCategoryWrap"]'),
             clueCategory: q('[data-el="clueCategory"]'),
@@ -592,8 +790,12 @@ export class PlayerGameView
             resWaitingText: q('[data-el="resWaitingText"]'),
 
             gameOverView: q('[data-el="gameOverView"]'),
+            standardGameOverHeader: q('[data-el="standardGameOverHeader"]'),
+            finalKicker: q('[data-el="finalKicker"]'),
             finalMyPoints: q('[data-el="finalMyPoints"]'),
-            myHistoryList: q('[data-el="myHistoryList"]')
+            myHistoryCard: q('[data-el="myHistoryCard"]'),
+            myHistoryList: q('[data-el="myHistoryList"]'),
+            playerSpyOutcome: q('[data-el="playerSpyOutcome"]')
         };
     }
 
@@ -700,6 +902,141 @@ export class PlayerGameView
         {
             this._vipTab = 'game';
             this.roomManager.skipCurrentPhase();
+        });
+
+        this.els.vipSpyGuessedBtn.addEventListener('click', () =>
+        {
+            this._vipTab = 'game';
+            this.roomManager.declareSpyGuessed();
+        });
+
+        this.els.spyToggleHideBtn.addEventListener('click', () =>
+        {
+            this._spySecretHidden = !this._spySecretHidden;
+            if (this._lastState)
+            {
+                this.render(this._lastState);
+            }
+        });
+
+        this.els.spyUnhideBtn.addEventListener('click', () =>
+        {
+            this._spySecretHidden = false;
+            if (this._lastState)
+            {
+                this.render(this._lastState);
+            }
+        });
+
+        this.els.spyVoteList.addEventListener('click', (event) =>
+        {
+            const btn = event.target.closest('[data-spy-target-id]');
+            if (!btn || btn.disabled)
+            {
+                return;
+            }
+            const targetId = btn.getAttribute('data-spy-target-id');
+            if (!targetId)
+            {
+                return;
+            }
+            this._selectedSpyTargetId = targetId;
+            for (const item of this.els.spyVoteList.querySelectorAll('[data-spy-target-id]'))
+            {
+                const sel = item.getAttribute('data-spy-target-id') === targetId;
+                item.classList.toggle('is-selected', sel);
+                const mark = item.querySelector('.tori-vote-option-mark');
+                if (mark) mark.textContent = sel ? '✓' : '';
+            }
+            this.els.spyLockVoteBtn.disabled = false;
+            this.roomManager.setSpySuspect(targetId);
+        });
+
+        this.els.spyLockVoteBtn.addEventListener('click', () =>
+        {
+            if (this.els.spyLockVoteBtn.disabled || !this._selectedSpyTargetId)
+            {
+                return;
+            }
+            soundFX.playGuess();
+            this.roomManager.lockSpyVote(this._selectedSpyTargetId);
+        });
+
+        this.els.spyUnlockVoteBtn.addEventListener('click', () =>
+        {
+            this.roomManager.unlockSpyVote();
+        });
+
+        this.els.spyListingsFilter.addEventListener('input', () =>
+        {
+            this._spySearchQuery = this.els.spyListingsFilter.value.trim().toLowerCase();
+            this._renderSpyListingsGrid();
+        });
+
+        this.els.spyListingsGrid.addEventListener('click', (event) =>
+        {
+            const elimQuickBtn = event.target.closest('[data-spy-elim-id]');
+            if (elimQuickBtn)
+            {
+                event.stopPropagation();
+                const id = elimQuickBtn.getAttribute('data-spy-elim-id');
+                if (id)
+                {
+                    this._toggleSpyEliminated(id);
+                }
+                return;
+            }
+            const card = event.target.closest('[data-spy-listing-id]');
+            if (!card)
+            {
+                return;
+            }
+            const id = card.getAttribute('data-spy-listing-id');
+            if (id)
+            {
+                this._openSpyGuessModal(id);
+            }
+        });
+
+        this.els.spyGuessModalCloseBtn.addEventListener('click', () =>
+        {
+            this._closeSpyGuessModal();
+        });
+
+        this.els.spyGuessModal.addEventListener('click', (event) =>
+        {
+            if (event.target === this.els.spyGuessModal)
+            {
+                this._closeSpyGuessModal();
+            }
+        });
+
+        this.els.spyGuessElimBtn.addEventListener('click', () =>
+        {
+            if (!this._spyInspectingId)
+            {
+                return;
+            }
+            this._toggleSpyEliminated(this._spyInspectingId);
+            this._syncSpyGuessModalButtons();
+        });
+
+        this.els.spyGuessSubmitBtn.addEventListener('click', () =>
+        {
+            if (this.els.spyGuessSubmitBtn.disabled || !this._spyInspectingId)
+            {
+                return;
+            }
+            if (!this._spyGuessArmed)
+            {
+                this._spyGuessArmed = true;
+                this._syncSpyGuessModalButtons();
+                return;
+            }
+            const chosenId = this._spyInspectingId;
+            this._closeSpyGuessModal();
+            soundFX.playGuess();
+            this.roomManager.submitSpyGuess(chosenId);
         });
 
         this.els.vipNextRoundBtn.addEventListener('click', () =>
@@ -1125,6 +1462,7 @@ export class PlayerGameView
         this.els.pausedBanner.classList.toggle('is-hidden', !state.paused);
 
         const isScammers = state.gameMode === 'scammers_titles';
+        const isSpyTori = state.gameMode === 'spy_tori';
         const isFunniest = isScammers && state.scammersTask === 'funniest';
         const animPhaseKey = `${state.currentRound}-${state.phase}-${state.nextPhase || ''}`;
         const isNewVisualPhase = this._lastAnimatedPhaseKey !== animPhaseKey;
@@ -1139,10 +1477,27 @@ export class PlayerGameView
             this._stopSmoothTimer();
             this._lastVoteRenderKey = null;
             this._selectedVoteChoiceId = null;
+            this._lastSpyVoteRenderKey = null;
+            this._selectedSpyTargetId = null;
+            this._spySecretHidden = false;
+            this._lastSpyListingsKey = null;
+            this._spyCandidates = [];
+            this._spyEliminatedIds.clear();
+            this._spySearchQuery = '';
+            this.els.spyListingsFilter.value = '';
+            this._closeSpyGuessModal();
             this.els.countdownBox.classList.remove('is-hidden');
             this.els.guessingBody.classList.add('is-hidden');
 
-            if (state.nextPhase === 'part1' || state.nextPhase === 'write')
+            if (state.nextPhase === 'spy_play')
+            {
+                this.els.countdownRound.textContent = 'spyTori';
+                this.els.countdownRound.classList.remove('is-hidden');
+                this.els.countdownLabel.textContent = 'Find the Spy!';
+                this.els.countdownLabel.classList.add('tori-countdown-label--hero');
+                this.els.countdownNum.classList.add('is-hidden');
+            }
+            else if (state.nextPhase === 'part1' || state.nextPhase === 'write')
             {
                 // Same timerless hint banner as Image / Description
                 this.els.countdownRound.textContent = `Round ${state.currentRound}/${state.totalRounds}`;
@@ -1175,6 +1530,7 @@ export class PlayerGameView
         this.els.countdownBox.classList.add('is-hidden');
         this.els.guessingBody.classList.remove('is-hidden');
         this.els.guessingBody.classList.toggle('is-vote-phase', state.phase === 'vote');
+        this.els.guessingBody.classList.toggle('is-spy-phase', state.phase === 'spy_play');
 
         if (isNewVisualPhase)
         {
@@ -1187,6 +1543,9 @@ export class PlayerGameView
             this._lastPhaseKey = phaseKey;
             this._lastVoteRenderKey = null;
             this._selectedVoteChoiceId = null;
+            this._lastSpyVoteRenderKey = null;
+            this._selectedSpyTargetId = null;
+            this._spySecretHidden = false;
             this._rankedVoteOrder = [];
             this._rankedChoicesSignature = null;
             this._cancelDragState();
@@ -1196,7 +1555,7 @@ export class PlayerGameView
             this.els.titleInputError.classList.add('is-hidden');
         }
 
-        this.els.roundText.textContent = `${state.currentRound}/${state.totalRounds}`;
+        this.els.roundText.textContent = isSpyTori ? 'spyTori' : `${state.currentRound}/${state.totalRounds}`;
         if (isFunniest)
         {
             this.els.phaseTitle.textContent = state.phase === 'write'
@@ -1209,12 +1568,195 @@ export class PlayerGameView
         }
 
         const sec = Math.max(0, state.timeRemainingSec ?? 0);
-        this.els.timerValue.textContent = `${sec}s`;
-        this.els.timerValue.classList.toggle('is-urgent', sec <= 5 && !state.paused);
+        this.els.timerValue.textContent = isSpyTori ? formatTimerClock(sec) : `${sec}s`;
+        this.els.timerValue.classList.toggle('is-urgent', sec <= (isSpyTori ? 15 : 5) && !state.paused);
 
         this._startSmoothTimer(state.timeRemainingMs, state.phaseDurationMs, state.paused);
 
         const listing = state.listing || {};
+        const cr = me.currentRound || {};
+        const disabled = Boolean(state.paused);
+
+        // Reset spyTori elements when NOT in spy_play
+        if (state.phase !== 'spy_play')
+        {
+            this.els.spySecretBar.classList.add('is-hidden');
+            this.els.spyHiddenShield.classList.add('is-hidden');
+            this.els.spyRoleCard.classList.add('is-hidden');
+            this.els.spyListingsStage.classList.add('is-hidden');
+            this.els.spyVoteStage.classList.add('is-hidden');
+            this.els.playerClueBox.classList.remove('is-hidden');
+            this._closeSpyGuessModal();
+        }
+
+        if (state.phase === 'spy_play')
+        {
+            this.els.guessForm.classList.add('is-hidden');
+            this.els.titleForm.classList.add('is-hidden');
+            this.els.voteStage.classList.add('is-hidden');
+            this.els.savedBox.classList.add('is-hidden');
+
+            const isSpy = Boolean(me.isSpy);
+            const lockedCount = state.spyLockedCount ?? 0;
+            const eligibleCount = state.spyEligibleCount ?? 0;
+            this.els.maxPointsText.textContent = `Votes locked: ${lockedCount}/${eligibleCount}`;
+
+            // Privacy bar (identical button for Spy & Non-Spy)
+            this.els.spySecretBar.classList.remove('is-hidden');
+            this.els.spyRolePill.textContent = this._spySecretHidden
+                ? '🔒 Secret Hidden'
+                : (isSpy ? '🕵️ You are the Spy' : '🔍 You know the listing');
+            this.els.spyRolePill.className = this._spySecretHidden
+                ? 'tori-spy-role-pill'
+                : (isSpy ? 'tori-spy-role-pill is-spy' : 'tori-spy-role-pill is-innocent');
+            this.els.spyToggleHideBtn.textContent = this._spySecretHidden ? '👁 Show' : '🙈 Hide';
+
+            this.els.spyHiddenShield.classList.toggle('is-hidden', !this._spySecretHidden);
+
+            if (this._spySecretHidden)
+            {
+                this.els.spyRoleCard.classList.add('is-hidden');
+                this.els.spyListingsStage.classList.add('is-hidden');
+                this.els.playerClueBox.classList.add('is-hidden');
+                this._closeSpyGuessModal();
+            }
+            else if (isSpy)
+            {
+                this.els.spyRoleCard.classList.remove('is-hidden');
+                this.els.spyCardCategory.textContent = listing.category || 'Unknown';
+                this.els.playerClueBox.classList.add('is-hidden');
+
+                const candidates = Array.isArray(state.spyCandidateListings) ? state.spyCandidateListings : [];
+                this.els.spyListingsStage.classList.toggle('is-hidden', candidates.length === 0);
+                if (candidates.length > 0)
+                {
+                    const listingsKey = candidates.map((c) => c.id).join(',');
+                    if (this._lastSpyListingsKey !== listingsKey)
+                    {
+                        this._lastSpyListingsKey = listingsKey;
+                        this._spyCandidates = candidates;
+                        this._spyEliminatedIds.clear();
+                        this._spySearchQuery = '';
+                        this.els.spyListingsFilter.value = '';
+                        this._renderSpyListingsGrid();
+                    }
+                }
+                if (this._spyInspectingId)
+                {
+                    this._syncSpyGuessModalButtons();
+                }
+            }
+            else
+            {
+                this.els.spyRoleCard.classList.add('is-hidden');
+                this.els.spyListingsStage.classList.add('is-hidden');
+                this.els.playerClueBox.classList.remove('is-hidden');
+
+                if (listing.category)
+                {
+                    this.els.clueCategory.textContent = listing.category;
+                    this.els.clueCategoryWrap.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.clueCategoryWrap.classList.add('is-hidden');
+                }
+
+                if (listing.headline)
+                {
+                    this.els.clueHeadline.textContent = listing.headline;
+                    this.els.clueHeadline.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.clueHeadline.classList.add('is-hidden');
+                }
+
+                setListingImage(this.els.clueImage, null, listing.image);
+
+                if (listing.description)
+                {
+                    this.els.clueDescription.textContent = listing.description;
+                    this.els.clueDescription.classList.remove('is-hidden');
+                }
+                else
+                {
+                    this.els.clueDescription.classList.add('is-hidden');
+                }
+            }
+
+            // Live Suspect Voting Panel
+            this.els.spyVoteStage.classList.remove('is-hidden');
+            this.els.spyVoteProgress.textContent = `${lockedCount} / ${eligibleCount}`;
+
+            const targets = Array.isArray(state.spyVoteTargets) ? state.spyVoteTargets : [];
+            const isLocked = Boolean(cr.spyVoteLocked);
+            const serverTargetId = cr.spyVoteTargetId || null;
+
+            if (isLocked || (!this._selectedSpyTargetId && serverTargetId))
+            {
+                this._selectedSpyTargetId = serverTargetId;
+            }
+            if (this._selectedSpyTargetId && !targets.some((t) => t.id === this._selectedSpyTargetId))
+            {
+                this._selectedSpyTargetId = serverTargetId;
+            }
+            const activeTargetId = this._selectedSpyTargetId;
+
+            if (targets.length === 0)
+            {
+                this.els.spyVoteList.innerHTML = '<p class="tori-empty-players">Waiting for other players...</p>';
+                this.els.spyLockVoteBtn.classList.add('is-hidden');
+                this.els.spyLockedWrap.classList.add('is-hidden');
+                return;
+            }
+
+            const spyVoteKey = `${disabled}|${isLocked}|${activeTargetId || ''}|${targets.map((t) => `${t.id}:${t.name}:${t.characterId}:${t.connected}`).join('|')}`;
+            if (this._lastSpyVoteRenderKey !== spyVoteKey)
+            {
+                this._lastSpyVoteRenderKey = spyVoteKey;
+                this.els.spyVoteList.innerHTML = targets.map((t) =>
+                {
+                    const isSelected = t.id === activeTargetId;
+                    const cls = `tori-vote-option tori-spy-target-btn ${isSelected ? 'is-selected' : ''} ${isLocked && isSelected ? 'is-locked' : ''} ${!t.connected ? 'is-offline' : ''}`;
+                    return `
+                        <button
+                            type="button"
+                            class="${cls}"
+                            data-spy-target-id="${escapeHtml(t.id)}"
+                            ${(disabled || isLocked) ? 'disabled' : ''}
+                        >
+                            <span class="tori-spy-target-info">
+                                ${renderQuiplashAvatarHtml(t.characterId, { mood: 'idle', size: 'xs' })}
+                                <span class="tori-vote-option-text">${escapeHtml(t.name)}${!t.connected ? ' (offline)' : ''}</span>
+                            </span>
+                            <span class="tori-vote-option-mark" aria-hidden="true">${isSelected ? '✓' : ''}</span>
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            this.els.spyLockVoteBtn.classList.toggle('is-hidden', isLocked);
+            this.els.spyLockVoteBtn.disabled = disabled || isLocked || !activeTargetId;
+            this.els.spyLockedWrap.classList.toggle('is-hidden', !isLocked);
+            this.els.spyUnlockVoteBtn.disabled = disabled;
+
+            if (isLocked)
+            {
+                const lockedTarget = targets.find((t) => t.id === activeTargetId);
+                this.els.spyLockedText.textContent = lockedTarget
+                    ? `Voted for ${lockedTarget.name} — waiting (${lockedCount}/${eligibleCount})`
+                    : `Vote locked in (${lockedCount}/${eligibleCount})`;
+                const stampKey = `spy-lock:${activeTargetId}`;
+                if (this._lastSavedStampKey !== stampKey)
+                {
+                    this._lastSavedStampKey = stampKey;
+                    replayImpactAnimation(this.els.spyLockedWrap, 'tori-anim-stamp');
+                }
+            }
+            return;
+        }
+
         if (isScammers && listing.category)
         {
             this.els.clueCategory.textContent = listing.category;
@@ -1246,9 +1788,6 @@ export class PlayerGameView
         {
             this.els.clueDescription.classList.add('is-hidden');
         }
-
-        const cr = me.currentRound || {};
-        const disabled = Boolean(state.paused);
 
         if (state.phase === 'write')
         {
@@ -1502,6 +2041,106 @@ export class PlayerGameView
         }
     }
 
+    _toggleSpyEliminated (listingId)
+    {
+        if (this._spyEliminatedIds.has(listingId))
+        {
+            this._spyEliminatedIds.delete(listingId);
+        }
+        else
+        {
+            this._spyEliminatedIds.add(listingId);
+        }
+        this._renderSpyListingsGrid();
+    }
+
+    _renderSpyListingsGrid ()
+    {
+        const candidates = this._spyCandidates || [];
+        const q = this._spySearchQuery || '';
+        const remainingCount = candidates.filter((c) => !this._spyEliminatedIds.has(c.id)).length;
+        this.els.spyListingsCount.textContent = `${remainingCount} / ${candidates.length} left`;
+
+        const filtered = q
+            ? candidates.filter((c) => (
+                (c.headline && c.headline.toLowerCase().includes(q))
+                || (c.description && c.description.toLowerCase().includes(q))
+            ))
+            : candidates;
+
+        if (filtered.length === 0)
+        {
+            this.els.spyListingsGrid.innerHTML = '<p class="tori-empty-players" style="grid-column: 1 / -1;">No matching listings</p>';
+            return;
+        }
+
+        this.els.spyListingsGrid.innerHTML = filtered.map((c) =>
+        {
+            const eliminated = this._spyEliminatedIds.has(c.id);
+            const imgHtml = c.image
+                ? `<img class="tori-spy-cand-img" src="${escapeHtml(c.image)}" alt="" loading="lazy" />`
+                : '';
+            return `
+                <div class="tori-spy-cand-card ${eliminated ? 'is-eliminated' : ''}" data-spy-listing-id="${escapeHtml(c.id)}" role="button" tabindex="0">
+                    <button
+                        type="button"
+                        class="tori-spy-cand-elim-btn"
+                        data-spy-elim-id="${escapeHtml(c.id)}"
+                        aria-label="${eliminated ? 'Restore listing' : 'Cross out listing'}"
+                        title="${eliminated ? 'Restore' : 'Cross out'}"
+                    >${eliminated ? '↩' : '✕'}</button>
+                    <div class="tori-spy-cand-thumb">${imgHtml}</div>
+                    <div class="tori-spy-cand-title">${escapeHtml(c.headline)}</div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    _openSpyGuessModal (listingId)
+    {
+        const item = (this._spyCandidates || []).find((c) => c.id === listingId);
+        if (!item)
+        {
+            return;
+        }
+        this._spyInspectingId = item.id;
+        this._spyGuessArmed = false;
+
+        this.els.spyGuessModalCat.textContent = item.category || 'Tori Listing';
+        this.els.spyGuessModalTitle.textContent = item.headline || '';
+        setListingImage(this.els.spyGuessModalImg, null, item.image);
+        this.els.spyGuessModalDesc.textContent = item.description || 'No description available.';
+        this._syncSpyGuessModalButtons();
+        this.els.spyGuessModal.classList.remove('is-hidden');
+    }
+
+    _closeSpyGuessModal ()
+    {
+        this._spyInspectingId = null;
+        this._spyGuessArmed = false;
+        if (this.els?.spyGuessModal)
+        {
+            this.els.spyGuessModal.classList.add('is-hidden');
+        }
+    }
+
+    _syncSpyGuessModalButtons ()
+    {
+        if (!this._spyInspectingId)
+        {
+            return;
+        }
+        const eliminated = this._spyEliminatedIds.has(this._spyInspectingId);
+        this.els.spyGuessElimBtn.textContent = eliminated ? '↩ Restore' : '✕ Cross Out';
+
+        const paused = Boolean(this._lastState?.paused);
+        this.els.spyGuessSubmitBtn.disabled = paused;
+        this.els.spyGuessSubmitBtn.classList.toggle('is-armed', this._spyGuessArmed);
+        this.els.spyGuessSubmitBtn.textContent = this._spyGuessArmed
+            ? '⚠ Tap Again to Confirm Guess'
+            : '🎯 Guess This Item';
+    }
+
     _renderVipPanels (state, { isGuessing, isCountdown, isResults, isGameOver, isTimedPhase })
     {
         const showSettings = this._vipTab === 'settings';
@@ -1511,15 +2150,22 @@ export class PlayerGameView
 
         if (showSettings)
         {
+            const isSpyMode = state.gameMode === 'spy_tori';
+            const isSpyPlay = state.phase === 'spy_play';
             const statusText = state.paused
                 ? '⏸ Paused'
-                : (isGameOver ? 'Final Scoreboard' : `Round ${state.currentRound}/${state.totalRounds}`);
+                : (isGameOver
+                    ? (isSpyMode ? 'Spy Reveal' : 'Final Scoreboard')
+                    : (isSpyMode ? 'spyTori' : `Round ${state.currentRound}/${state.totalRounds}`));
             this.els.vipPhasePill.textContent = statusText;
 
             this.els.vipPauseBtn.classList.toggle('is-hidden', !isTimedPhase);
             this.els.vipPauseBtn.textContent = state.paused ? '▶ Resume Game' : '⏸ Pause Game';
 
             this.els.vipSkipBtn.classList.toggle('is-hidden', !(isGuessing || isCountdown));
+            this.els.vipSkipBtn.textContent = isSpyPlay ? 'Tally Votes Now →' : 'Skip Phase →';
+
+            this.els.vipSpyGuessedBtn.classList.toggle('is-hidden', !isSpyPlay);
 
             this.els.vipNextRoundBtn.classList.toggle('is-hidden', !isResults);
             if (isResults)
@@ -1758,8 +2404,72 @@ export class PlayerGameView
         `;
     }
 
-    _renderGameOver (_state, me)
+    _renderGameOver (state, me)
     {
+        const isSpyTori = state.gameMode === 'spy_tori';
+        this.els.myHistoryCard.classList.toggle('is-hidden', isSpyTori);
+        this.els.playerSpyOutcome.classList.toggle('is-hidden', !isSpyTori);
+
+        if (isSpyTori)
+        {
+            const outcome = state.spyOutcome;
+            const res = me.lastRoundResult;
+            const isSpy = Boolean(me.isSpy || res?.isSpy);
+            const won = res ? Boolean(res.won) : (outcome ? ((outcome.winner === 'spy') === isSpy) : false);
+
+            this.els.finalKicker.textContent = isSpy ? '🕵️ You were the Spy' : '🔍 You knew the listing';
+            this.els.finalMyPoints.textContent = won ? '🎉 You Won!' : '💀 You Lost!';
+            this.els.finalMyPoints.classList.toggle('is-spy-win-text', won);
+            this.els.finalMyPoints.classList.toggle('is-spy-loss-text', !won);
+
+            const key = outcome
+                ? `${outcome.winner}|${outcome.reason}|${outcome.spyPlayer?.id || ''}|${outcome.votedOutPlayer?.id || ''}|${isSpy}|${won}`
+                : 'none';
+            if (this._lastPlayerSpyOutcomeKey !== key)
+            {
+                this._lastPlayerSpyOutcomeKey = key;
+                if (!outcome)
+                {
+                    this.els.playerSpyOutcome.innerHTML = '';
+                }
+                else
+                {
+                    const reasonText = getSpyReasonText(outcome);
+                    const spy = outcome.spyPlayer;
+                    const listing = outcome.listing || {};
+                    const imgHtml = listing.image
+                        ? `<img class="tori-spy-reveal-img tori-spy-reveal-img--sm" src="${escapeHtml(listing.image)}" alt="Secret listing photo" />`
+                        : '';
+                    const priceHtml = listing.price != null
+                        ? `<span class="tori-spy-reveal-price">${listing.price} €</span>`
+                        : '';
+                    const descHtml = listing.description
+                        ? `<p class="tori-spy-reveal-desc">${escapeHtml(listing.description)}</p>`
+                        : '';
+
+                    this.els.playerSpyOutcome.innerHTML = `
+                        <div class="tori-player-spy-reason">${escapeHtml(reasonText)}</div>
+                        <div class="tori-player-spy-who">
+                            <span>The Spy was:</span>
+                            <strong>🕵️ ${escapeHtml(spy ? spy.name : 'Unknown')}</strong>
+                        </div>
+                        <div class="tori-spy-listing-box tori-spy-listing-box--compact">
+                            <div class="tori-spy-listing-box-head">
+                                <span class="tori-cat-tag">${escapeHtml(listing.category || 'Tori Listing')}</span>
+                                ${priceHtml}
+                            </div>
+                            <div class="tori-spy-reveal-headline tori-spy-reveal-headline--sm">${escapeHtml(listing.headline || '')}</div>
+                            ${imgHtml}
+                            ${descHtml}
+                        </div>
+                    `;
+                }
+            }
+            return;
+        }
+
+        this.els.finalKicker.textContent = 'Final';
+        this.els.finalMyPoints.classList.remove('is-spy-win-text', 'is-spy-loss-text');
         this.els.finalMyPoints.textContent = `${me.totalPoints} pts`;
         const history = me.history || [];
 

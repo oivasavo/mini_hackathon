@@ -2,8 +2,11 @@ import './lobby.css';
 import './quiplash.css';
 import {
     ALLOWED_ROUND_COUNTS,
+    DEFAULT_SPY_DURATION_MIN,
     MAX_PHASE_DURATION_SEC,
+    MAX_SPY_DURATION_MIN,
     MIN_PHASE_DURATION_SEC,
+    MIN_SPY_DURATION_MIN,
     PHASE_DURATIONS_SEC
 } from '../game/GameEngine';
 import {
@@ -155,6 +158,7 @@ export class LobbyUI {
             write: PHASE_DURATIONS_SEC.write,
             vote: PHASE_DURATIONS_SEC.vote
         };
+        this._lastSpyDurationMin = DEFAULT_SPY_DURATION_MIN;
 
         this._renderShell();
         this._cacheElements();
@@ -514,8 +518,40 @@ export class LobbyUI {
                                     <div class="tori-timers-list is-hidden" data-el="timerGroupScammers">
                                         ${TIMER_ROWS_BY_MODE.scammers_titles.map((row) => renderTimerRowHtml(row)).join('')}
                                     </div>
+                                    <div class="tori-timers-list is-hidden" data-el="timerGroupSpy">
+                                        <div class="tori-timer-row">
+                                            <span class="tori-timer-row-label">Discussion &amp; Vote Timer</span>
+                                            <div class="tori-timer-stepper">
+                                                <button
+                                                    type="button"
+                                                    class="tori-timer-step-btn"
+                                                    data-spy-timer-step="-1"
+                                                    aria-label="Decrease spyTori timer by 1 minute"
+                                                >−1</button>
+                                                <div class="tori-timer-input-wrap tori-timer-input-wrap--min">
+                                                    <input
+                                                        type="text"
+                                                        inputmode="numeric"
+                                                        pattern="[0-9]*"
+                                                        maxlength="2"
+                                                        class="tori-timer-input"
+                                                        data-el="spyTimerInput"
+                                                        value="${DEFAULT_SPY_DURATION_MIN}"
+                                                        aria-label="spyTori duration in minutes"
+                                                    />
+                                                    <span class="tori-timer-unit">min</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    class="tori-timer-step-btn"
+                                                    data-spy-timer-step="1"
+                                                    aria-label="Increase spyTori timer by 1 minute"
+                                                >+1</button>
+                                            </div>
+                                        </div>
+                                    </div>
                                     <div class="tori-cat-footer tori-timers-footer">
-                                        <span class="tori-timers-range-hint">${MIN_PHASE_DURATION_SEC}s – ${MAX_PHASE_DURATION_SEC}s</span>
+                                        <span class="tori-timers-range-hint" data-el="timersRangeHint">${MIN_PHASE_DURATION_SEC}s – ${MAX_PHASE_DURATION_SEC}s</span>
                                         <button type="button" class="tori-cat-all-btn" data-el="timersResetBtn">Reset</button>
                                     </div>
                                 </div>
@@ -778,6 +814,10 @@ export class LobbyUI {
             timersPanel: q('[data-el="timersPanel"]'),
             timerGroupPrice: q('[data-el="timerGroupPrice"]'),
             timerGroupScammers: q('[data-el="timerGroupScammers"]'),
+            timerGroupSpy: q('[data-el="timerGroupSpy"]'),
+            spyTimerStepButtons: Array.from(this.root.querySelectorAll('[data-spy-timer-step]')),
+            spyTimerInput: q('[data-el="spyTimerInput"]'),
+            timersRangeHint: q('[data-el="timersRangeHint"]'),
             timerStepButtons: Array.from(this.root.querySelectorAll('[data-timer-step]')),
             timerInputs: Array.from(this.root.querySelectorAll('[data-timer-input]')),
             timersResetBtn: q('[data-el="timersResetBtn"]'),
@@ -998,6 +1038,51 @@ export class LobbyUI {
 
         this.els.timersResetBtn.addEventListener('click', () => {
             this.roomManager.resetPhaseDurations();
+        });
+
+        for (const btn of this.els.spyTimerStepButtons) {
+            btn.addEventListener('click', () => {
+                const delta = Number(btn.getAttribute('data-spy-timer-step'));
+                const current = this._lastSpyDurationMin ?? DEFAULT_SPY_DURATION_MIN;
+                const next = Math.max(MIN_SPY_DURATION_MIN, Math.min(MAX_SPY_DURATION_MIN, current + delta));
+                this.roomManager.setSpyDurationMin(next);
+            });
+        }
+
+        this.els.spyTimerInput.addEventListener('input', () => {
+            const digitsOnly = this.els.spyTimerInput.value.replace(/\D/g, '').slice(0, 2);
+            if (this.els.spyTimerInput.value !== digitsOnly) {
+                this.els.spyTimerInput.value = digitsOnly;
+            }
+            if (digitsOnly === '') {
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            if (Number.isFinite(parsed) && parsed >= MIN_SPY_DURATION_MIN && parsed <= MAX_SPY_DURATION_MIN) {
+                this.roomManager.setSpyDurationMin(parsed);
+            }
+        });
+
+        this.els.spyTimerInput.addEventListener('blur', () => {
+            const digitsOnly = this.els.spyTimerInput.value.replace(/\D/g, '').slice(0, 2);
+            const fallback = this._lastSpyDurationMin ?? DEFAULT_SPY_DURATION_MIN;
+            if (digitsOnly === '') {
+                this.els.spyTimerInput.value = String(fallback);
+                return;
+            }
+            const parsed = Number.parseInt(digitsOnly, 10);
+            const clamped = Number.isFinite(parsed)
+                ? Math.max(MIN_SPY_DURATION_MIN, Math.min(MAX_SPY_DURATION_MIN, parsed))
+                : fallback;
+            this.els.spyTimerInput.value = String(clamped);
+            this.roomManager.setSpyDurationMin(clamped);
+        });
+
+        this.els.spyTimerInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.els.spyTimerInput.blur();
+            }
         });
 
         this.els.catCollapseBtn.addEventListener('click', () => {
@@ -1551,8 +1636,11 @@ export class LobbyUI {
         const activeGameMode = state.gameMode || DEFAULT_GAME_MODE;
         const activeGameModeMeta = getGameModeMeta(activeGameMode);
         const isScammersMode = activeGameMode === 'scammers_titles';
+        const isSpyMode = activeGameMode === 'spy_tori';
         const activeScammersTask = state.scammersTask || DEFAULT_SCAMMERS_TASK;
         const activeScammersTaskMeta = getScammersTaskMeta(activeScammersTask);
+        const spyDurationMin = state.spyDurationMin ?? DEFAULT_SPY_DURATION_MIN;
+        this._lastSpyDurationMin = spyDurationMin;
 
         this.els.bannerSubtitle.textContent = isScammersMode
             ? activeScammersTaskMeta.description
@@ -1560,11 +1648,11 @@ export class LobbyUI {
         this.els.roomAvailWrap.classList.toggle('is-hidden', !isHost);
         this.els.hostModeBox.classList.toggle('is-hidden', !showSettingsControls);
         this.els.hostScammersTaskBox.classList.toggle('is-hidden', !showSettingsControls || !isScammersMode);
-        this.els.hostRoundsBox.classList.toggle('is-hidden', !showSettingsControls);
-        this.els.hostScoringBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode);
+        this.els.hostRoundsBox.classList.toggle('is-hidden', !showSettingsControls || isSpyMode);
+        this.els.hostScoringBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode || isSpyMode);
         this.els.hostTimersBox.classList.toggle('is-hidden', !showSettingsControls);
         this.els.hostCategoriesBox.classList.toggle('is-hidden', !showSettingsControls);
-        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode);
+        this.els.hostPriceRangeBox.classList.toggle('is-hidden', !showSettingsControls || isScammersMode || isSpyMode);
         this.els.guestRoundsInfo.classList.toggle('is-hidden', isHost || (isPlayerHost && this._vipTab !== 'game'));
         this.els.playersBox.classList.toggle('is-hidden', !showPlayersBox);
 
@@ -1572,9 +1660,11 @@ export class LobbyUI {
         const activeScoringMeta = getScoringModeMeta(activeScoringMode);
         const bonusOn = Boolean(state.closestBonus);
         const bonusSuffix = bonusOn ? ` • +${CLOSEST_BONUS_POINTS} Closest Bonus` : '';
-        this.els.guestRoundsValue.textContent = isScammersMode
-            ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
-            : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`;
+        this.els.guestRoundsValue.textContent = isSpyMode
+            ? `${activeGameModeMeta.label} • 1 round • ${spyDurationMin} min`
+            : (isScammersMode
+                ? `${activeGameModeMeta.label} • ${activeScammersTaskMeta.shortLabel} • ${state.totalRounds} rounds`
+                : `${activeGameModeMeta.label} • ${state.totalRounds} rounds • ${activeScoringMeta.label}${bonusSuffix}`);
 
         if (canControl) {
             for (const btn of this.els.gameModeButtons) {
@@ -1613,11 +1703,27 @@ export class LobbyUI {
             };
             this._lastPhaseDurationsSec = durations;
 
-            this.els.timerGroupPrice.classList.toggle('is-hidden', isScammersMode);
+            this.els.timerGroupPrice.classList.toggle('is-hidden', isScammersMode || isSpyMode);
             this.els.timerGroupScammers.classList.toggle('is-hidden', !isScammersMode);
-            this.els.timersSummaryText.textContent = isScammersMode
-                ? `${durations.write}s / ${durations.vote}s`
-                : `${durations.part1}s / ${durations.part2}s / ${durations.part3}s`;
+            this.els.timerGroupSpy.classList.toggle('is-hidden', !isSpyMode);
+            this.els.timersRangeHint.textContent = isSpyMode
+                ? `${MIN_SPY_DURATION_MIN} min – ${MAX_SPY_DURATION_MIN} min`
+                : `${MIN_PHASE_DURATION_SEC}s – ${MAX_PHASE_DURATION_SEC}s`;
+            this.els.timersSummaryText.textContent = isSpyMode
+                ? `${spyDurationMin} min`
+                : (isScammersMode
+                    ? `${durations.write}s / ${durations.vote}s`
+                    : `${durations.part1}s / ${durations.part2}s / ${durations.part3}s`);
+
+            if (document.activeElement !== this.els.spyTimerInput) {
+                this.els.spyTimerInput.value = String(spyDurationMin);
+            }
+            for (const btn of this.els.spyTimerStepButtons) {
+                const delta = Number(btn.getAttribute('data-spy-timer-step'));
+                btn.disabled = delta < 0
+                    ? spyDurationMin <= MIN_SPY_DURATION_MIN
+                    : spyDurationMin >= MAX_SPY_DURATION_MIN;
+            }
 
             for (const inputEl of this.els.timerInputs) {
                 const key = inputEl.getAttribute('data-timer-input');
